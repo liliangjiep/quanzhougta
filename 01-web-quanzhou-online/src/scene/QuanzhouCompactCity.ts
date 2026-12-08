@@ -406,30 +406,13 @@ export class QuanzhouCompactCity {
     });
     this.emissiveMaterials.push(facadeMat, lanternMat);
 
-    // 沿步行街 (z = -50) 北排 (z = -68) 和南排 (z = -32) 整齐各摆 4 栋骑楼，绝对不挡路！
+    // 沿步行街 (z = -50) 北排 (z = -68) 和南排 (z = -32) 整齐各摆 4 栋精雕骑楼，绝对不挡路！
+    const qilouSlots: { bx: number; bz: number; rotY: number }[] = [];
     const xList = [26, 46, 66, 86];
     for (const bx of xList) {
       for (const bz of [-68, -32]) {
-        const house = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(15, 7.6, 12), brickMat);
-        body.position.y = 3.8;
-        body.castShadow = true;
-        const win = new THREE.Mesh(new THREE.BoxGeometry(15.1, 4.2, 12.1), facadeMat);
-        win.position.y = 4.6;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(10.8, 3.0, 4), tileMat);
-        roof.position.y = 9.1;
-        roof.rotation.y = Math.PI / 4;
-
-        // 门口挂红灯笼
-        const l1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lanternMat);
-        l1.position.set(-4, 3.2, bz < -50 ? 6.4 : -6.4);
-        const l2 = l1.clone();
-        l2.position.x = 4;
-
-        house.add(body, win, roof, l1, l2);
-        house.position.set(bx, 0.2, bz);
-        this.group.add(house);
-
+        const rotY = bz < -50 ? 0 : Math.PI;
+        qilouSlots.push({ bx, bz, rotY });
         this.colliders.push({
           minX: bx - 7.7,
           maxX: bx + 7.7,
@@ -438,6 +421,41 @@ export class QuanzhouCompactCity {
         });
       }
     }
+
+    // 异步加载 Blender 精雕版 west-qilou.glb 并克隆摆放到 8 个槽位
+    void new GLTFLoader().loadAsync('/models/west-qilou.glb').then((gltf) => {
+      for (const slot of qilouSlots) {
+        const clone = gltf.scene.clone(true);
+        clone.position.set(slot.bx, 0.2, slot.bz);
+        clone.rotation.y = slot.rotY;
+        clone.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+          }
+        });
+        this.group.add(clone);
+      }
+    }).catch(() => {
+      // 兜底保留简化建筑
+      for (const slot of qilouSlots) {
+        const house = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(15, 7.6, 12), brickMat);
+        body.position.y = 3.8;
+        const win = new THREE.Mesh(new THREE.BoxGeometry(15.1, 4.2, 12.1), facadeMat);
+        win.position.y = 4.6;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(10.8, 3.0, 4), tileMat);
+        roof.position.y = 9.1;
+        roof.rotation.y = Math.PI / 4;
+        const l1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lanternMat);
+        l1.position.set(-4, 3.2, slot.bz < -50 ? 6.4 : -6.4);
+        const l2 = l1.clone();
+        l2.position.x = 4;
+        house.add(body, win, roof, l1, l2);
+        house.position.set(slot.bx, 0.2, slot.bz);
+        this.group.add(house);
+      }
+    });
 
     // 西街面线糊外卖摊位（x = 24, z = -49）
     const stall = new THREE.Group();
