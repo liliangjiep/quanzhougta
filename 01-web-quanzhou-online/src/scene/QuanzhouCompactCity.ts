@@ -412,6 +412,63 @@ export class QuanzhouCompactCity {
     this.group.add(censer);
     this.colliders.push({ minX: -57, maxX: -53, minZ: -36, maxZ: -32 });
 
+    // 开元寺山门（z = -16, 正面朝南，中间门洞畅通可进）与大雄宝殿（z = -82）
+    const templeLoader = new GLTFLoader();
+    void templeLoader.loadAsync('/models/kaiyuan-gate.glb').then((gltf) => {
+      const gate = gltf.scene;
+      gate.position.set(-55, 0.2, -16);
+      gate.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      this.group.add(gate);
+    }).catch(() => {});
+
+    void templeLoader.loadAsync('/models/kaiyuan-hall.glb').then((gltf) => {
+      const hall = gltf.scene;
+      hall.position.set(-55, 0.2, -82);
+      hall.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      this.group.add(hall);
+    }).catch(() => {});
+
+    // 山门左右实墙与大雄宝殿碰撞体（山门中门洞 x: -58..-52 留空可走）
+    this.colliders.push({ minX: -66.5, maxX: -58.2, minZ: -20.5, maxZ: -11.5 });
+    this.colliders.push({ minX: -51.8, maxX: -43.5, minZ: -20.5, maxZ: -11.5 });
+    this.colliders.push({ minX: -73.0, maxX: -37.0, minZ: -93.0, maxZ: -71.0 });
+
+    // 开元寺朱红围墙与灰瓦墙顶（围合 82m x 82m 庭院）
+    const wallRedMat = new THREE.MeshStandardMaterial({ color: 0x922b21, roughness: 0.8 });
+    const wallCapMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.85 });
+    const wallSegments: { x: number; z: number; w: number; d: number }[] = [
+      { x: -81.0, z: -14.6, w: 30.0, d: 0.8 },  // 南墙左段
+      { x: -29.0, z: -14.6, w: 30.0, d: 0.8 },  // 南墙右段
+      { x: -95.6, z: -55.0, w: 0.8, d: 81.6 },  // 西墙
+      { x: -14.4, z: -55.0, w: 0.8, d: 81.6 },  // 东墙
+      { x: -55.0, z: -95.6, w: 82.0, d: 0.8 },  // 北墙
+    ];
+    for (const seg of wallSegments) {
+      const wMesh = new THREE.Mesh(new THREE.BoxGeometry(seg.w, 3.2, seg.d), wallRedMat);
+      wMesh.position.set(seg.x, 1.8, seg.z);
+      wMesh.castShadow = true;
+      wMesh.receiveShadow = true;
+      const capMesh = new THREE.Mesh(new THREE.BoxGeometry(seg.w + 0.3, 0.35, seg.d + 0.3), wallCapMat);
+      capMesh.position.set(seg.x, 3.55, seg.z);
+      this.group.add(wMesh, capMesh);
+      this.colliders.push({
+        minX: seg.x - seg.w * 0.5,
+        maxX: seg.x + seg.w * 0.5,
+        minZ: seg.z - seg.d * 0.5,
+        maxZ: seg.z + seg.d * 0.5,
+      });
+    }
+
     this.interactables.push({
       id: 'kaiyuan_incense',
       label: '开元寺祈福香炉',
@@ -422,9 +479,9 @@ export class QuanzhouCompactCity {
     });
     this.interactables.push({
       id: 'kaiyuan_gate',
-      label: '开元寺广场',
+      label: '开元寺山门口',
       x: -55,
-      z: -18,
+      z: -11.5,
       radius: 5.5,
       kind: 'delivery',
     });
