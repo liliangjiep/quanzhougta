@@ -13,21 +13,27 @@ export default function App() {
   const sceneRef = useRef<QuanzhouPreviewScene | null>(null);
 
   const [hud, setHud] = useState<HudState | null>(null);
+  const [initError, setInitError] = useState<string | null>(null);
   const [openPanel, setOpenPanel] = useState<'none' | 'task' | 'wardrobe'>('none');
   const [hideUi, setHideUi] = useState(false);
 
   useEffect(() => {
     if (!mountRef.current) return;
-    const game = new QuanzhouPreviewScene(
-      mountRef.current,
-      (nextHud) => setHud(nextHud),
-      (panel) => setOpenPanel((cur) => (cur === panel ? 'none' : panel))
-    );
-    sceneRef.current = game;
-    return () => {
-      game.dispose();
-      sceneRef.current = null;
-    };
+    try {
+      const game = new QuanzhouPreviewScene(
+        mountRef.current,
+        (nextHud) => setHud(nextHud),
+        (panel) => setOpenPanel((cur) => (cur === panel ? 'none' : panel))
+      );
+      sceneRef.current = game;
+      return () => {
+        game.dispose();
+        sceneRef.current = null;
+      };
+    } catch (err) {
+      console.error('场景初始化失败:', err);
+      setInitError(err instanceof Error ? `${err.message}\n${err.stack}` : String(err));
+    }
   }, []);
 
   const snap = hud?.snapshot;
@@ -35,6 +41,21 @@ export default function App() {
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
       <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+      {initError && (
+        <pre
+          style={{
+            position: 'absolute',
+            inset: 20,
+            padding: 16,
+            background: '#1e1b4b',
+            color: '#fca5a5',
+            overflow: 'auto',
+            zIndex: 99,
+          }}
+        >
+          {initError}
+        </pre>
+      )}
 
       {/* 拍照纯享模式恢复按钮 */}
       {hideUi && (
