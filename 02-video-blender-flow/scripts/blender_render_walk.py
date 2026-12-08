@@ -91,11 +91,15 @@ def main():
     setup_camera_walk(frames=120)
 
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_EEVEE_NEXT"
+    avail_engines = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+    scene.render.engine = "BLENDER_EEVEE" if "BLENDER_EEVEE" in avail_engines else "BLENDER_EEVEE_NEXT"
     scene.render.resolution_x = 1280
     scene.render.resolution_y = 720
     scene.render.fps = 24
-    scene.render.image_settings.file_format = "FFMPEG"
+    if hasattr(scene.render.image_settings, "media_type"):
+        scene.render.image_settings.media_type = "VIDEO"
+    else:
+        scene.render.image_settings.file_format = "FFMPEG"
     scene.render.ffmpeg.format = "MPEG4"
     scene.render.ffmpeg.codec = "H264"
 
@@ -104,6 +108,16 @@ def main():
     scene.render.filepath = os.path.join(out_dir, "quanzhou_clay_walk.mp4")
     bpy.ops.render.render(animation=True)
     print("Blender 灰模运镜视频已输出:", scene.render.filepath)
+
+    # 额外输出第 1 帧静态图，供 ToAPIs 图生图做构图对齐
+    scene.frame_set(scene.frame_start)
+    if hasattr(scene.render.image_settings, "media_type"):
+        scene.render.image_settings.media_type = "IMAGE"
+    scene.render.image_settings.file_format = "PNG"
+    frame1_path = os.path.join(out_dir, "quanzhou_clay_frame1.png")
+    scene.render.filepath = frame1_path
+    bpy.ops.render.render(write_still=True)
+    print("Blender 灰模首帧图已输出:", frame1_path)
 
 if __name__ == "__main__":
     main()
