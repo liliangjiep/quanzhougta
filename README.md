@@ -2,7 +2,7 @@
 
 # quanzhou-world
 
-**泉州世界 · 开源 3D 泉州古城漫游与 Blender 实拍短片管线**
+**泉州世界 · 开源 3D 泉州古城开放世界漫游**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6.svg)](01-web-quanzhou-online/package.json)
@@ -14,10 +14,7 @@
 
 ## 项目简介
 
-`quanzhou-world` 是一个以**福建泉州古城**为原型的开源 3D 城市探索与数字内容管线项目，由 **链智科技** 发起并开源。项目包含「浏览器轻量化互动」与「Blender + AI 视频实拍化」两大模块：
-
-1. **`01-web-quanzhou-online`（Web 3D 在线漫游）**：基于 React + TypeScript + Three.js 打造的泉州古城轻量开放世界，内置 Blender 精雕地标模型、昼夜切换、晋江实时镜面水面倒影、小电驴骑行、外卖任务、烧香祈福与换装衣柜等玩法。
-2. **`02-video-blender-flow`（实拍感短片工作流）**：通过 Blender 灰模运镜 + ToAPIs 首帧参考 + Flow / Runway / ComfyUI V2V（图生视频/视频转绘）快速产出泉州主题短片。
+`quanzhou-world` 是一个以**福建泉州古城**为原型的开源 Web 3D 城市探索与轻量开放世界项目，由 **链智科技** 发起并开源。项目基于 React + TypeScript + Three.js 构建，内置 Blender 精雕泉州地标模型、昼夜切换、晋江实时镜面水面倒影、小电驴骑行、外卖任务、烧香祈福与换装衣柜等玩法。
 
 ---
 
@@ -32,9 +29,6 @@ quanzhou-world/
 │   ├── scripts/              # Blender 建模脚本、OSM 拉取脚本、ToAPIs 贴图生成脚本
 │   ├── src/                  # 前端 UI 与 Three.js 场景管理器
 │   └── ASSETS_GUIDE.md       # 外部 .glb 模型零代码替换指南
-├── 02-video-blender-flow/    # Blender + ToAPIs + Flow V2V 实拍短片工作流
-│   ├── scripts/              # 运镜渲染脚本与首帧生成脚本
-│   └── README.md             # 短片工作流说明
 ├── CONTRIBUTING.md           # 贡献指南
 └── LICENSE                   # MIT 开源协议（Copyright (c) 2026 链智科技）
 ```
@@ -87,12 +81,6 @@ npm run dev
 cd 01-web-quanzhou-online
 npm run build
 ```
-
----
-
-## 延伸工作流
-
-- **实拍风短片制作**：参见 [02-video-blender-flow/README.md](02-video-blender-flow/README.md)
 
 ---
 

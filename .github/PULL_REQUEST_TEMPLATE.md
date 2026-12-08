@@ -3,7 +3,6 @@
 
 ## 改动范围
 - [ ] `01-web-quanzhou-online`（Web 3D 场景与交互）
-- [ ] `02-video-blender-flow`（Blender + V2V 视频工作流）
 - [ ] 根目录文档 / 工程配置
 
 ## 自检清单

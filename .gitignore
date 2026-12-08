@@ -6,6 +6,6 @@ dist/
 *.pyc
 __pycache__/
 .DS_Store
-02-video-blender-flow/output/
+02-video-blender-flow/
 01-web-quanzhou-online/public/textures/toapi/
 03-ue5-local-quanzhou/
