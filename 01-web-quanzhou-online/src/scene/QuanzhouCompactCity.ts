@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { Water } from 'three/examples/jsm/objects/Water.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ArchitecturalTextures } from './ProceduralTextures';
 import { buildKaiyuanPagoda } from './LandmarkBuilders';
@@ -59,9 +59,9 @@ export class QuanzhouCompactCity {
   private starsPoints!: THREE.Points;
   private outerSkylineMat!: THREE.MeshStandardMaterial;
   private outerPodiumMat!: THREE.MeshStandardMaterial;
-  private waterWaveMat!: THREE.MeshStandardMaterial;
-  private waterNormalMap!: THREE.CanvasTexture;
-  private waterTintMat!: THREE.MeshBasicMaterial;
+  private water!: Water;
+  private wheelRotor: THREE.Object3D | null = null;
+  private boats: { group: THREE.Group; dir: 1 | -1; speed: number }[] = [];
   private bridgeGroup = new THREE.Group();
 
   constructor(textures: ArchitecturalTextures) {
@@ -644,47 +644,76 @@ export class QuanzhouCompactCity {
   }
 
   /**
-   * 5. 晋江水域（实时镜面反射 + 双向滚动水波纹法线 + 石砌堤岸）+ 跨江大桥 + 精雕音乐喷泉
+   * 5. 晋江水域（Three.js 官方 Water 实时波浪镜面反射 + 夜游船 + 石砌堤岸）+ 晋江大桥 + 音乐喷泉 + 对岸摩天轮与 CBD
    */
   private buildRiverBridgeAndFountain(textures: ArchitecturalTextures) {
-    this.waterNormalMap = textures.waterNormalMap;
-
-    // 实时平面镜面反射水面 (z: 104 ~ 340)
-    const mirrorGeo = new THREE.PlaneGeometry(1800, 236);
-    const reflector = new Reflector(mirrorGeo, {
-      clipBias: 0.003,
-      textureWidth: Math.min(1024, Math.floor(window.innerWidth * 0.75)),
-      textureHeight: Math.min(1024, Math.floor(window.innerHeight * 0.75)),
-      color: 0x3b5b82,
+    const waterGeo = new THREE.PlaneGeometry(1800, 236);
+    this.water = new Water(waterGeo, {
+      textureWidth: 1024,
+      textureHeight: 1024,
+      waterNormals: textures.waterNormalMap,
+      sunDirection: new THREE.Vector3(0.45, 0.5, 0.55),
+      sunColor: 0x9ec5ff,
+      waterColor: 0x061b33,
+      distortionScale: 2.8,
+      fog: true,
     });
-    reflector.rotation.x = -Math.PI / 2;
-    reflector.position.set(0, -0.35, 222);
-    this.group.add(reflector);
+    this.water.rotation.x = -Math.PI / 2;
+    this.water.position.set(0, -0.32, 222);
+    this.group.add(this.water);
 
-    // 滚动水波纹法线高光层（白天波光粼粼、夜晚灯光拉丝倒影）
-    this.waterWaveMat = new THREE.MeshStandardMaterial({
-      color: 0x0a2540,
-      normalMap: this.waterNormalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.15,
-      metalness: 0.78,
-      transparent: true,
-      opacity: 0.56,
+    // 3 艘晋江夜游船东西向缓缓航行
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+    const cabinGlow = new THREE.MeshStandardMaterial({
+      color: 0xfff3d6,
+      emissive: 0xffb347,
+      emissiveIntensity: 1.6,
     });
-    const waveLayer = new THREE.Mesh(new THREE.PlaneGeometry(1800, 236), this.waterWaveMat);
-    waveLayer.rotation.x = -Math.PI / 2;
-    waveLayer.position.set(0, -0.31, 222);
-    this.group.add(waveLayer);
+    this.emissiveMaterials.push(cabinGlow);
+    for (const [bx, bz, dir] of [
+      [-110, 152, 1],
+      [95, 198, -1],
+      [-45, 258, 1],
+    ] as [number, number, 1 | -1][]) {
+      const boat = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(11, 1.3, 3.6), hullMat);
+      hull.position.y = 0.3;
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.5, 2.6), cabinGlow);
+      cabin.position.y = 1.6;
+      boat.add(hull, cabin);
+      boat.position.set(bx, -0.25, bz);
+      this.group.add(boat);
+      this.boats.push({ group: boat, dir, speed: 6.5 });
+    }
 
-    this.waterTintMat = new THREE.MeshBasicMaterial({
-      color: 0x051428,
-      transparent: true,
-      opacity: 0.22,
-    });
-    const waterTint = new THREE.Mesh(new THREE.PlaneGeometry(1800, 236), this.waterTintMat);
-    waterTint.rotation.x = -Math.PI / 2;
-    waterTint.position.set(0, -0.29, 222);
-    this.group.add(waterTint);
+    // 南岸加载「泉州之眼」巨型摩天轮与 4 栋滨江 CBD 地标写字楼
+    const riversideLoader = new GLTFLoader();
+    void riversideLoader.loadAsync('/models/ferris-wheel.glb').then((gltf) => {
+      const wheel = gltf.scene;
+      wheel.position.set(115, 0, 365);
+      wheel.rotation.y = -0.35;
+      wheel.traverse((c) => {
+        if (c.name === 'Wheel_Rotor') {
+          this.wheelRotor = c;
+        }
+      });
+      this.group.add(wheel);
+    }).catch(() => {});
+
+    void riversideLoader.loadAsync('/models/cbd-tower.glb').then((gltf) => {
+      const cbdPlacements: [number, number, number][] = [
+        [-95, 378, 1.0],
+        [-50, 388, 1.25],
+        [54, 385, 1.15],
+        [172, 382, 0.92],
+      ];
+      for (const [cx, cz, scale] of cbdPlacements) {
+        const clone = gltf.scene.clone(true);
+        clone.position.set(cx, 0, cz);
+        clone.scale.setScalar(scale);
+        this.group.add(clone);
+      }
+    }).catch(() => {});
 
     // 南北花岗岩斜坡防洪堤（避免水岸生硬断层）
     const bankMat = new THREE.MeshStandardMaterial({
@@ -1021,6 +1050,7 @@ export class QuanzhouCompactCity {
   }
 
   setTimeOfDay(time: 'day' | 'sunset' | 'night') {
+    const waterUniforms = this.water.material.uniforms;
     if (time === 'day') {
       this.skyMat.uniforms.topColor.value.setHex(0x38bdf8);
       this.skyMat.uniforms.bottomColor.value.setHex(0xe0f2fe);
@@ -1029,10 +1059,9 @@ export class QuanzhouCompactCity {
       this.outerSkylineMat.emissiveIntensity = 0.04;
       this.outerSkylineMat.color.setHex(0x94a3b8);
       this.outerPodiumMat.color.setHex(0xcbd5e1);
-      this.waterWaveMat.color.setHex(0x0284c7);
-      this.waterWaveMat.opacity = 0.42;
-      this.waterTintMat.color.setHex(0x0ea5e9);
-      this.waterTintMat.opacity = 0.14;
+      waterUniforms['waterColor'].value.setHex(0x0284c7);
+      waterUniforms['sunColor'].value.setHex(0xfff5e4);
+      waterUniforms['sunDirection'].value.set(0.5, 0.7, 0.4).normalize();
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 0.12;
     } else if (time === 'sunset') {
       this.skyMat.uniforms.topColor.value.setHex(0x312e81);
@@ -1042,10 +1071,9 @@ export class QuanzhouCompactCity {
       this.outerSkylineMat.emissiveIntensity = 0.55;
       this.outerSkylineMat.color.setHex(0x334155);
       this.outerPodiumMat.color.setHex(0x475569);
-      this.waterWaveMat.color.setHex(0x431407);
-      this.waterWaveMat.opacity = 0.5;
-      this.waterTintMat.color.setHex(0x7c2d12);
-      this.waterTintMat.opacity = 0.2;
+      waterUniforms['waterColor'].value.setHex(0x1e293b);
+      waterUniforms['sunColor'].value.setHex(0xfb923c);
+      waterUniforms['sunDirection'].value.set(-0.7, 0.25, 0.5).normalize();
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 0.9;
     } else {
       this.skyMat.uniforms.topColor.value.setHex(0x030712);
@@ -1055,10 +1083,9 @@ export class QuanzhouCompactCity {
       this.outerSkylineMat.emissiveIntensity = 1.05;
       this.outerSkylineMat.color.setHex(0x162033);
       this.outerPodiumMat.color.setHex(0x1e293b);
-      this.waterWaveMat.color.setHex(0x0a2540);
-      this.waterWaveMat.opacity = 0.56;
-      this.waterTintMat.color.setHex(0x051428);
-      this.waterTintMat.opacity = 0.22;
+      waterUniforms['waterColor'].value.setHex(0x061b33);
+      waterUniforms['sunColor'].value.setHex(0x9ec5ff);
+      waterUniforms['sunDirection'].value.set(0.45, 0.5, 0.55).normalize();
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 1.5;
     }
   }
@@ -1066,10 +1093,19 @@ export class QuanzhouCompactCity {
   update(dt: number, elapsed: number, cameraPos: THREE.Vector3) {
     this.neonSignMesh.lookAt(cameraPos.x, this.neonSignMesh.position.y, cameraPos.z);
 
-    // 江水波纹法线滚动
-    if (this.waterNormalMap) {
-      this.waterNormalMap.offset.x = (elapsed * 0.018) % 1;
-      this.waterNormalMap.offset.y = (elapsed * 0.012) % 1;
+    // 推进 Three.js Water 波浪动画
+    this.water.material.uniforms['time'].value += dt * 0.55;
+
+    // 泉州之眼摩天轮缓缓自转
+    if (this.wheelRotor) {
+      this.wheelRotor.rotation.z += dt * 0.08;
+    }
+
+    // 晋江夜游船航行
+    for (const b of this.boats) {
+      b.group.position.x += b.dir * b.speed * dt;
+      if (b.dir === 1 && b.group.position.x > 260) b.group.position.x = -260;
+      if (b.dir === -1 && b.group.position.x < -260) b.group.position.x = 260;
     }
 
     // 音乐喷泉律动
