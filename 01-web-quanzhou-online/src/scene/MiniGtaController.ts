@@ -351,6 +351,18 @@ export class MiniGtaController {
         holder.add(clone);
       }
     }).catch(() => {});
+
+    // 在东西主干道加入 1 辆巡逻主战坦克 (/models/tank.glb)
+    void new GLTFLoader().loadAsync('/models/tank.glb').then((gltf) => {
+      const tank = gltf.scene;
+      tank.position.set(-40, 0, 3.1);
+      tank.rotation.y = Math.PI / 2;
+      tank.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+      });
+      this.group.add(tank);
+      this.cars.push({ group: tank, axis: 'x', dir: 1, speed: 6.5, minPos: -115, maxPos: 115 });
+    }).catch(() => {});
   }
 
   private buildCityNpcs() {

@@ -653,8 +653,8 @@ export class QuanzhouCompactCity {
       textureHeight: 1024,
       waterNormals: textures.waterNormalMap,
       sunDirection: new THREE.Vector3(0.45, 0.5, 0.55),
-      sunColor: 0x9ec5ff,
-      waterColor: 0x061b33,
+      sunColor: 0xbae6fd,
+      waterColor: 0x0f3b78,
       distortionScale: 2.8,
       fog: true,
     });
@@ -662,29 +662,27 @@ export class QuanzhouCompactCity {
     this.water.position.set(0, -0.32, 222);
     this.group.add(this.water);
 
-    // 3 艘晋江夜游船东西向缓缓航行
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-    const cabinGlow = new THREE.MeshStandardMaterial({
-      color: 0xfff3d6,
-      emissive: 0xffb347,
-      emissiveIntensity: 1.6,
-    });
-    this.emissiveMaterials.push(cabinGlow);
-    for (const [bx, bz, dir] of [
-      [-110, 152, 1],
-      [95, 198, -1],
-      [-45, 258, 1],
-    ] as [number, number, 1 | -1][]) {
-      const boat = new THREE.Group();
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(11, 1.3, 3.6), hullMat);
-      hull.position.y = 0.3;
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.5, 2.6), cabinGlow);
-      cabin.position.y = 1.6;
-      boat.add(hull, cabin);
-      boat.position.set(bx, -0.25, bz);
-      this.group.add(boat);
-      this.boats.push({ group: boat, dir, speed: 6.5 });
-    }
+    // 江面加载 1 艘现代军舰 + 2 艘观光游船东西向缓缓航行
+    const boatLoader = new GLTFLoader();
+    void boatLoader.loadAsync('/models/warship.glb').then((gltf) => {
+      const ship = gltf.scene;
+      ship.position.set(-75, -0.35, 255);
+      this.group.add(ship);
+      this.boats.push({ group: ship, dir: 1, speed: 4.5 });
+    }).catch(() => {});
+
+    void boatLoader.loadAsync('/models/cruise-boat.glb').then((gltf) => {
+      for (const [bx, bz, dir] of [
+        [-110, 152, 1],
+        [95, 198, -1],
+      ] as [number, number, 1 | -1][]) {
+        const boat = gltf.scene.clone(true);
+        boat.position.set(bx, -0.32, bz);
+        if (dir === -1) boat.rotation.y = Math.PI;
+        this.group.add(boat);
+        this.boats.push({ group: boat, dir, speed: 7.0 });
+      }
+    }).catch(() => {});
 
     // 南岸加载「泉州之眼」巨型摩天轮与 4 栋滨江 CBD 地标写字楼
     const riversideLoader = new GLTFLoader();
@@ -1060,7 +1058,7 @@ export class QuanzhouCompactCity {
       this.outerSkylineMat.color.setHex(0x94a3b8);
       this.outerPodiumMat.color.setHex(0xcbd5e1);
       waterUniforms['waterColor'].value.setHex(0x0284c7);
-      waterUniforms['sunColor'].value.setHex(0xfff5e4);
+      waterUniforms['sunColor'].value.setHex(0xffffff);
       waterUniforms['sunDirection'].value.set(0.5, 0.7, 0.4).normalize();
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 0.12;
     } else if (time === 'sunset') {
@@ -1071,8 +1069,8 @@ export class QuanzhouCompactCity {
       this.outerSkylineMat.emissiveIntensity = 0.55;
       this.outerSkylineMat.color.setHex(0x334155);
       this.outerPodiumMat.color.setHex(0x475569);
-      waterUniforms['waterColor'].value.setHex(0x1e293b);
-      waterUniforms['sunColor'].value.setHex(0xfb923c);
+      waterUniforms['waterColor'].value.setHex(0x1d4ed8);
+      waterUniforms['sunColor'].value.setHex(0xfdba74);
       waterUniforms['sunDirection'].value.set(-0.7, 0.25, 0.5).normalize();
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 0.9;
     } else {
@@ -1083,8 +1081,8 @@ export class QuanzhouCompactCity {
       this.outerSkylineMat.emissiveIntensity = 1.05;
       this.outerSkylineMat.color.setHex(0x162033);
       this.outerPodiumMat.color.setHex(0x1e293b);
-      waterUniforms['waterColor'].value.setHex(0x061b33);
-      waterUniforms['sunColor'].value.setHex(0x9ec5ff);
+      waterUniforms['waterColor'].value.setHex(0x0f3b78);
+      waterUniforms['sunColor'].value.setHex(0xbae6fd);
       waterUniforms['sunDirection'].value.set(0.45, 0.5, 0.55).normalize();
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 1.5;
     }
