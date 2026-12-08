@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ColliderBox } from './SampleBlockBuilder';
 import type { HatItem } from './GameLoopManager';
 
@@ -39,6 +40,9 @@ export class MiniGtaController {
   private playerRightArm!: THREE.Mesh;
   private playerLeftLeg!: THREE.Mesh;
   private playerRightLeg!: THREE.Mesh;
+  private playerMixer: THREE.AnimationMixer | null = null;
+  private playerIdleAction: THREE.AnimationAction | null = null;
+  private playerRunAction: THREE.AnimationAction | null = null;
 
   private scooterGroup = new THREE.Group();
   public isRidingScooter = false;
@@ -65,6 +69,73 @@ export class MiniGtaController {
     this.playerGroup.position.set(12, 0.16, -10);
     this.playerGroup.rotation.y = Math.PI;
     this.group.add(this.playerGroup, this.scooterGroup);
+
+    void this.tryLoadExternalPlayer();
+    void this.tryLoadExternalModel('/models/scooter.glb', this.scooterGroup, 1.45);
+  }
+
+  private async tryLoadExternalPlayer() {
+    try {
+      const res = await fetch('/models/player.glb', { method: 'HEAD' });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || ct.includes('text/html')) return;
+      const gltf = await new GLTFLoader().loadAsync('/models/player.glb');
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      if (size.y > 0.01) {
+        model.scale.setScalar(1.85 / size.y);
+      }
+      const scaledBox = new THREE.Box3().setFromObject(model);
+      model.position.y -= scaledBox.min.y;
+      model.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+        }
+      });
+
+      while (this.playerGroup.children.length > 0) {
+        this.playerGroup.remove(this.playerGroup.children[0]);
+      }
+      this.playerGroup.add(model);
+
+      if (gltf.animations.length > 0) {
+        this.playerMixer = new THREE.AnimationMixer(model);
+        this.playerIdleAction = this.playerMixer.clipAction(gltf.animations[0]);
+        this.playerRunAction =
+          gltf.animations.length > 1
+            ? this.playerMixer.clipAction(gltf.animations[1])
+            : this.playerIdleAction;
+        this.playerIdleAction.play();
+      }
+    } catch {
+      // 未放置 player.glb 时保留内置像素人
+    }
+  }
+
+  private async tryLoadExternalModel(url: string, targetGroup: THREE.Group, targetHeight: number) {
+    try {
+      const res = await fetch(url, { method: 'HEAD' });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || ct.includes('text/html')) return;
+      const gltf = await new GLTFLoader().loadAsync(url);
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      if (size.y > 0.01) {
+        model.scale.setScalar(targetHeight / size.y);
+      }
+      const scaledBox = new THREE.Box3().setFromObject(model);
+      model.position.y -= scaledBox.min.y;
+      while (targetGroup.children.length > 0) {
+        targetGroup.remove(targetGroup.children[0]);
+      }
+      targetGroup.add(model);
+    } catch {
+      // 未放置外部模型时保留内置模型
+    }
   }
 
   setColliders(colliders: ColliderBox[]) {
@@ -459,11 +530,26 @@ export class MiniGtaController {
         this.isGrounded = true;
       }
 
-      const swing = this.isRidingScooter ? 0 : Math.sin(this.walkPhase) * 0.6;
-      this.playerLeftArm.rotation.x = swing;
-      this.playerRightArm.rotation.x = -swing;
-      this.playerLeftLeg.rotation.x = -swing;
-      this.playerRightLeg.rotation.x = swing;
+      if (this.playerMixer) {
+        this.playerMixer.update(dt);
+        if (this.playerRunAction && this.playerIdleAction && this.playerRunAction !== this.playerIdleAction) {
+          if (isMoving && !this.isRidingScooter) {
+            if (!this.playerRunAction.isRunning()) {
+              this.playerIdleAction.fadeOut(0.15);
+              this.playerRunAction.reset().fadeIn(0.15).play();
+            }
+          } else if (!this.playerIdleAction.isRunning()) {
+            this.playerRunAction.fadeOut(0.15);
+            this.playerIdleAction.reset().fadeIn(0.15).play();
+          }
+        }
+      } else {
+        const swing = this.isRidingScooter ? 0 : Math.sin(this.walkPhase) * 0.6;
+        this.playerLeftArm.rotation.x = swing;
+        this.playerRightArm.rotation.x = -swing;
+        this.playerLeftLeg.rotation.x = -swing;
+        this.playerRightLeg.rotation.x = swing;
+      }
 
       if (this.isRidingScooter) {
         this.scooterGroup.position.set(

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ArchitecturalTextures } from './ProceduralTextures';
 import { buildKaiyuanPagoda } from './LandmarkBuilders';
 import type { ColliderBox } from './SampleBlockBuilder';
@@ -56,6 +58,7 @@ export class QuanzhouCompactCity {
 
   constructor(textures: ArchitecturalTextures) {
     this.group.name = 'QuanzhouCompactCity';
+    this.buildNightSkyDome();
     this.buildRoadsAndSidewalks(textures);
     this.buildBellTowerCenter();
     this.buildKaiyuanTemplePlaza(textures);
@@ -64,6 +67,91 @@ export class QuanzhouCompactCity {
     this.buildOuterSkyline(textures);
     this.buildNeonSkySign();
     this.buildGoalBeacon();
+  }
+
+  /**
+   * 渐层星空夜穹（地平线微光 -> 深邃夜空 + 星空粒子）
+   */
+  private buildNightSkyDome() {
+    const skyGeo = new THREE.SphereGeometry(950, 32, 20);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x030712) },
+        bottomColor: { value: new THREE.Color(0x1a284d) },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 bottomColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = normalize(vWorldPos).y;
+          float t = pow(max(h, 0.0), 0.55);
+          gl_FragColor = vec4(mix(bottomColor, topColor, t), 1.0);
+        }
+      `,
+    });
+    this.group.add(new THREE.Mesh(skyGeo, skyMat));
+
+    const starCount = 650;
+    const pos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(0.15 + Math.random() * 0.85);
+      const r = 820;
+      pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      pos[i * 3 + 1] = r * Math.cos(phi);
+      pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const stars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0xe2e8f0, size: 2.2, transparent: true, opacity: 0.75 })
+    );
+    this.group.add(stars);
+  }
+
+  /**
+   * 若 public/models/ 下存在对应 .glb（且非 HTML 404 回退），则自动加载替换简模
+   */
+  private async tryReplaceWithGlb(url: string, targetGroup: THREE.Group, targetHeight: number) {
+    try {
+      const res = await fetch(url, { method: 'HEAD' });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || ct.includes('text/html')) return;
+      const gltf = await new GLTFLoader().loadAsync(url);
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      if (size.y > 0.01) {
+        const scale = targetHeight / size.y;
+        model.scale.setScalar(scale);
+      }
+      const scaledBox = new THREE.Box3().setFromObject(model);
+      const center = new THREE.Vector3();
+      scaledBox.getCenter(center);
+      model.position.x -= center.x;
+      model.position.z -= center.z;
+      model.position.y -= scaledBox.min.y;
+
+      while (targetGroup.children.length > 0) {
+        targetGroup.remove(targetGroup.children[0]);
+      }
+      targetGroup.add(model);
+    } catch {
+      // 未放置外部模型时静默保留内置模型
+    }
   }
 
   /**
@@ -190,6 +278,7 @@ export class QuanzhouCompactCity {
     tower.add(roof);
 
     this.group.add(tower);
+    void this.tryReplaceWithGlb('/models/bell-tower.glb', tower, 15.5);
     this.interactables.push({
       id: 'belltower',
       label: '泉州钟楼',
@@ -222,6 +311,8 @@ export class QuanzhouCompactCity {
     westPagoda.group.position.set(-74, 0.2, -62);
     this.group.add(eastPagoda.group, westPagoda.group);
     this.emissiveMaterials.push(...eastPagoda.emissiveMats, ...westPagoda.emissiveMats);
+    void this.tryReplaceWithGlb('/models/east-pagoda.glb', eastPagoda.group, 48);
+    void this.tryReplaceWithGlb('/models/west-pagoda.glb', westPagoda.group, 44);
 
     // 双塔底座碰撞
     for (const px of [-36, -74]) {
@@ -379,23 +470,33 @@ export class QuanzhouCompactCity {
   }
 
   /**
-   * 5. 晋江水域 + 跨江发光斜坡拱桥 + 动态音乐喷泉
+   * 5. 晋江水域（实时镜面反射）+ 跨江发光斜坡拱桥 + 动态音乐喷泉
    */
   private buildRiverBridgeAndFountain() {
-    // 晋江江面 (z: 104 ~ 340)
-    const water = new THREE.Mesh(
+    // 实时平面镜面反射水面 (z: 104 ~ 340)
+    const mirrorGeo = new THREE.PlaneGeometry(1800, 236);
+    const reflector = new Reflector(mirrorGeo, {
+      clipBias: 0.003,
+      textureWidth: Math.min(1024, Math.floor(window.innerWidth * 0.75)),
+      textureHeight: Math.min(1024, Math.floor(window.innerHeight * 0.75)),
+      color: 0x3b5b82,
+    });
+    reflector.rotation.x = -Math.PI / 2;
+    reflector.position.set(0, -0.35, 222);
+    this.group.add(reflector);
+
+    // 深蓝水色半透明叠加层，保留真实倒影同时压出夜色水波质感
+    const waterTint = new THREE.Mesh(
       new THREE.PlaneGeometry(1800, 236),
-      new THREE.MeshStandardMaterial({
-        color: 0x071830,
-        emissive: 0x041022,
-        emissiveIntensity: 0.45,
-        roughness: 0.1,
-        metalness: 0.88,
+      new THREE.MeshBasicMaterial({
+        color: 0x051428,
+        transparent: true,
+        opacity: 0.42,
       })
     );
-    water.rotation.x = -Math.PI / 2;
-    water.position.set(0, -0.35, 222);
-    this.group.add(water);
+    waterTint.rotation.x = -Math.PI / 2;
+    waterTint.position.set(0, -0.32, 222);
+    this.group.add(waterTint);
 
     // 跨江大桥：引桥 (z: 92..118 平滑从 y=0 升至 y=6.5)，主桥 (z: 118..318, y=6.5)
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
