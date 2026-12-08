@@ -12,6 +12,8 @@ export interface ArchitecturalTextures {
   stoneRoadMap: THREE.CanvasTexture;
   asphaltRoadMap: THREE.CanvasTexture;
   grassLawnMap: THREE.CanvasTexture;
+  waterNormalMap: THREE.CanvasTexture;
+  sidewalkTileMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -194,17 +196,56 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
   }
   const asphaltRoadMap = toRepeatTexture(asphaltCanvas, 12, 2, true);
 
-  // 8. 滨江与街区绿化草坪纹理
-  const [grassCanvas, grCtx] = makeCanvas(256, 256);
-  grCtx.fillStyle = '#2d5a34';
-  grCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1800; i++) {
-    const x = (i * 97) % 256;
-    const y = (i * 53) % 256;
-    grCtx.fillStyle = i % 3 === 0 ? '#3b7343' : i % 3 === 1 ? '#234a29' : '#4a854f';
-    grCtx.fillRect(x, y, 3, 3);
+  // 8. 滨江与街区绿化草坪纹理（细粒度多层草簇）
+  const [grassCanvas, grCtx] = makeCanvas(512, 512);
+  grCtx.fillStyle = '#32633a';
+  grCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 6500; i++) {
+    const x = (i * 97 + ((i * 13) % 19)) % 512;
+    const y = (i * 53 + ((i * 29) % 23)) % 512;
+    grCtx.fillStyle = i % 3 === 0 ? '#3f7b48' : i % 3 === 1 ? '#26502d' : '#4f8d54';
+    grCtx.fillRect(x, y, 2, 4);
   }
-  const grassLawnMap = toRepeatTexture(grassCanvas, 24, 24, true);
+  const grassLawnMap = toRepeatTexture(grassCanvas, 28, 28, true);
+
+  // 9. 晋江水面波纹法线贴图（用于双向滚动产生波光粼粼）
+  const [waterNormCanvas, wnCtx] = makeCanvas(256, 256);
+  const imgData = wnCtx.createImageData(256, 256);
+  for (let y = 0; y < 256; y++) {
+    for (let x = 0; x < 256; x++) {
+      const u = (x / 256) * Math.PI * 2;
+      const v = (y / 256) * Math.PI * 2;
+      const dx =
+        Math.cos(u * 3 + v * 2) * 0.45 +
+        Math.cos(u * 7 - v * 5) * 0.3 +
+        Math.cos(u * 13 + v * 9) * 0.25;
+      const dy =
+        Math.sin(u * 2 - v * 4) * 0.45 +
+        Math.sin(u * 6 + v * 8) * 0.3 +
+        Math.sin(u * 11 - v * 12) * 0.25;
+      const idx = (y * 256 + x) * 4;
+      imgData.data[idx] = Math.floor((dx * 0.5 + 0.5) * 255);
+      imgData.data[idx + 1] = Math.floor((dy * 0.5 + 0.5) * 255);
+      imgData.data[idx + 2] = 240;
+      imgData.data[idx + 3] = 255;
+    }
+  }
+  wnCtx.putImageData(imgData, 0, 0);
+  const waterNormalMap = toRepeatTexture(waterNormCanvas, 18, 6, false);
+
+  // 10. 人行道花岗岩方砖贴图
+  const [swCanvas, swCtx] = makeCanvas(256, 256);
+  swCtx.fillStyle = '#8b929b';
+  swCtx.fillRect(0, 0, 256, 256);
+  const tileSz = 32;
+  for (let ty = 0; ty < 8; ty++) {
+    for (let tx = 0; tx < 8; tx++) {
+      const shade = 148 + (((tx * 17 + ty * 31) % 16) - 8);
+      swCtx.fillStyle = `rgb(${shade}, ${shade + 2}, ${shade + 5})`;
+      swCtx.fillRect(tx * tileSz + 1, ty * tileSz + 1, tileSz - 2, tileSz - 2);
+    }
+  }
+  const sidewalkTileMap = toRepeatTexture(swCanvas, 24, 4, true);
 
   return {
     redBrickMap,
@@ -218,6 +259,8 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
     stoneRoadMap,
     asphaltRoadMap,
     grassLawnMap,
+    waterNormalMap,
+    sidewalkTileMap,
     dispose: () => {
       redBrickMap.dispose();
       redBrickBump.dispose();
@@ -230,6 +273,8 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
       stoneRoadMap.dispose();
       asphaltRoadMap.dispose();
       grassLawnMap.dispose();
+      waterNormalMap.dispose();
+      sidewalkTileMap.dispose();
     },
   };
 }

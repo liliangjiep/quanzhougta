@@ -58,6 +58,9 @@ export class QuanzhouCompactCity {
   private skyMat!: THREE.ShaderMaterial;
   private starsPoints!: THREE.Points;
   private outerSkylineMat!: THREE.MeshStandardMaterial;
+  private outerPodiumMat!: THREE.MeshStandardMaterial;
+  private waterWaveMat!: THREE.MeshStandardMaterial;
+  private waterNormalMap!: THREE.CanvasTexture;
   private waterTintMat!: THREE.MeshBasicMaterial;
   private bridgeGroup = new THREE.Group();
 
@@ -68,7 +71,7 @@ export class QuanzhouCompactCity {
     this.buildBellTowerCenter();
     this.buildKaiyuanTemplePlaza(textures);
     this.buildWestStreetDistrict(textures);
-    this.buildRiverBridgeAndFountain();
+    this.buildRiverBridgeAndFountain(textures);
     this.buildOuterSkyline(textures);
     this.buildNeonSkySign();
     this.buildGoalBeacon();
@@ -169,9 +172,14 @@ export class QuanzhouCompactCity {
       roughness: 0.86,
     });
     const sidewalkMat = new THREE.MeshStandardMaterial({
-      map: textures.stoneRoadMap,
-      color: 0x94a3b8,
-      roughness: 0.86,
+      map: textures.sidewalkTileMap,
+      color: 0xcbd5e1,
+      roughness: 0.84,
+    });
+    const curbMat = new THREE.MeshStandardMaterial({
+      map: textures.graniteMap,
+      color: 0xd6d3d1,
+      roughness: 0.78,
     });
     const grassMat = new THREE.MeshStandardMaterial({
       map: textures.grassLawnMap,
@@ -187,21 +195,29 @@ export class QuanzhouCompactCity {
     ewRoad.receiveShadow = true;
     this.group.add(ewRoad);
 
-    // 东西人行道
+    // 东西人行道 + 花岗岩路缘石
     for (const side of [-1, 1]) {
       const sw = new THREE.Mesh(new THREE.BoxGeometry(240, 0.16, 4), sidewalkMat);
       sw.position.set(0, 0.08, side * 8);
       sw.receiveShadow = true;
-      this.group.add(sw);
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(240, 0.19, 0.25), curbMat);
+      curb.position.set(0, 0.095, side * 6.12);
+      curb.receiveShadow = true;
+      this.group.add(sw, curb);
     }
 
-    // 南北主干道 (x: -6 ~ 6, z: -110 ~ 95)
+    // 南北主干道 (x: -6 ~ 6, z: -110 ~ 95) + 路缘石
     const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(12, 0.08, 205), roadMat);
     nsRoad.position.set(0, -0.04, -7.5);
     nsRoad.receiveShadow = true;
     this.group.add(nsRoad);
+    for (const side of [-1, 1]) {
+      const nsCurb = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.19, 205), curbMat);
+      nsCurb.position.set(side * 6.12, 0.095, -7.5);
+      this.group.add(nsCurb);
+    }
 
-    // 东西/南北黄线 + 四向斑马线
+    // 东西/南北黄线 + 白色路边线 + 四向斑马线
     const ewLine = new THREE.Mesh(new THREE.PlaneGeometry(240, 0.18), lineMat);
     ewLine.rotation.x = -Math.PI / 2;
     ewLine.position.set(0, 0.01, 0);
@@ -210,21 +226,39 @@ export class QuanzhouCompactCity {
     nsLine.position.set(0, 0.01, -7.5);
     this.group.add(ewLine, nsLine);
 
-    for (const zx of [-12, 12]) {
-      for (let z = -4.5; z <= 4.5; z += 1.1) {
-        const zStripe = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.45), whiteMat);
+    for (const side of [-1, 1]) {
+      const ewEdge = new THREE.Mesh(new THREE.PlaneGeometry(240, 0.12), whiteMat);
+      ewEdge.rotation.x = -Math.PI / 2;
+      ewEdge.position.set(0, 0.01, side * 5.6);
+      this.group.add(ewEdge);
+    }
+
+    for (const zx of [-13, 13]) {
+      for (let z = -4.5; z <= 4.5; z += 1.05) {
+        const zStripe = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.46), whiteMat);
         zStripe.rotation.x = -Math.PI / 2;
         zStripe.position.set(zx, 0.012, z);
         this.group.add(zStripe);
       }
     }
+    for (const zz of [-13, 13]) {
+      for (let x = -4.5; x <= 4.5; x += 1.05) {
+        const xStripe = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 3.0), whiteMat);
+        xStripe.rotation.x = -Math.PI / 2;
+        xStripe.position.set(x, 0.012, zz);
+        this.group.add(xStripe);
+      }
+    }
 
-    // 道路南侧滨江绿化草坪带 (z: 10 ~ 86, 左右两侧各一块)
+    // 道路南侧滨江绿化草坪带 (z: 10 ~ 86) + 十字石板公园步道
     for (const gx of [-63, 63]) {
       const lawn = new THREE.Mesh(new THREE.BoxGeometry(114, 0.14, 76), grassMat);
       lawn.position.set(gx, 0.07, 48);
       lawn.receiveShadow = true;
-      this.group.add(lawn);
+      const walkPath = new THREE.Mesh(new THREE.BoxGeometry(114, 0.16, 4.5), sidewalkMat);
+      walkPath.position.set(gx, 0.08, 48);
+      walkPath.receiveShadow = true;
+      this.group.add(lawn, walkPath);
     }
 
     // 沿东西大道与滨江大道摆放 Blender 精雕路灯与泉州大榕树
@@ -610,9 +644,11 @@ export class QuanzhouCompactCity {
   }
 
   /**
-   * 5. 晋江水域（实时镜面反射）+ 跨江发光斜坡拱桥 + 动态音乐喷泉
+   * 5. 晋江水域（实时镜面反射 + 双向滚动水波纹法线 + 石砌堤岸）+ 跨江大桥 + 精雕音乐喷泉
    */
-  private buildRiverBridgeAndFountain() {
+  private buildRiverBridgeAndFountain(textures: ArchitecturalTextures) {
+    this.waterNormalMap = textures.waterNormalMap;
+
     // 实时平面镜面反射水面 (z: 104 ~ 340)
     const mirrorGeo = new THREE.PlaneGeometry(1800, 236);
     const reflector = new Reflector(mirrorGeo, {
@@ -625,16 +661,44 @@ export class QuanzhouCompactCity {
     reflector.position.set(0, -0.35, 222);
     this.group.add(reflector);
 
-    // 深蓝水色半透明叠加层，保留真实倒影同时压出夜色水波质感
+    // 滚动水波纹法线高光层（白天波光粼粼、夜晚灯光拉丝倒影）
+    this.waterWaveMat = new THREE.MeshStandardMaterial({
+      color: 0x0a2540,
+      normalMap: this.waterNormalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.15,
+      metalness: 0.78,
+      transparent: true,
+      opacity: 0.56,
+    });
+    const waveLayer = new THREE.Mesh(new THREE.PlaneGeometry(1800, 236), this.waterWaveMat);
+    waveLayer.rotation.x = -Math.PI / 2;
+    waveLayer.position.set(0, -0.31, 222);
+    this.group.add(waveLayer);
+
     this.waterTintMat = new THREE.MeshBasicMaterial({
       color: 0x051428,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.22,
     });
     const waterTint = new THREE.Mesh(new THREE.PlaneGeometry(1800, 236), this.waterTintMat);
     waterTint.rotation.x = -Math.PI / 2;
-    waterTint.position.set(0, -0.32, 222);
+    waterTint.position.set(0, -0.29, 222);
     this.group.add(waterTint);
+
+    // 南北花岗岩斜坡防洪堤（避免水岸生硬断层）
+    const bankMat = new THREE.MeshStandardMaterial({
+      map: textures.graniteMap,
+      color: 0x9ca3af,
+      roughness: 0.85,
+    });
+    const northBank = new THREE.Mesh(new THREE.BoxGeometry(1800, 1.4, 3.2), bankMat);
+    northBank.position.set(0, -0.2, 105.2);
+    northBank.rotation.x = 0.35;
+    const southBank = new THREE.Mesh(new THREE.BoxGeometry(1800, 1.8, 4.0), bankMat);
+    southBank.position.set(0, -0.1, 339.0);
+    southBank.rotation.x = -0.35;
+    this.group.add(northBank, southBank);
 
     // 跨江大桥：优先加载 Blender 精雕版 /models/bridge.glb
     this.bridgeGroup.position.set(0, 0, 92);
@@ -650,35 +714,89 @@ export class QuanzhouCompactCity {
       this.bridgeGroup.add(m);
     }).catch(() => {});
 
-    // 桥下水中倒影光带
+    // 桥下水中倒影发光带
     const reflect = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 200),
-      new THREE.MeshBasicMaterial({ color: 0xff7b29, transparent: true, opacity: 0.22 })
+      new THREE.MeshBasicMaterial({ color: 0xff7b29, transparent: true, opacity: 0.18 })
     );
     reflect.rotation.x = -Math.PI / 2;
-    reflect.position.set(0, -0.28, 218);
+    reflect.position.set(0, -0.27, 218);
     this.group.add(reflect);
 
-    // 动态音乐喷泉（位于东侧江面 x = 58, z = 126）
+    // 精雕音乐喷泉（位于东侧江面 x = 58, z = 128）：三层花岗岩水池台座 + 射灯 + 40 根交叉/主副水柱
+    const fountainGroup = new THREE.Group();
+    fountainGroup.position.set(58, -0.2, 128);
+    const poolGranite = new THREE.MeshStandardMaterial({
+      map: textures.graniteMap,
+      color: 0xb0b8c2,
+      roughness: 0.8,
+    });
+    const poolOuter = new THREE.Mesh(new THREE.CylinderGeometry(14.5, 15.2, 0.9, 32), poolGranite);
+    poolOuter.position.y = 0.25;
+    const poolMid = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 9.0, 1.2, 28), poolGranite);
+    poolMid.position.y = 0.55;
+    const poolCore = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 1.6, 20), poolGranite);
+    poolCore.position.y = 0.8;
+    fountainGroup.add(poolOuter, poolMid, poolCore);
+
+    // 环形水下七彩射灯座
     const fPalette = [0x38bdf8, 0xa855f7, 0xf43f5e, 0x22d3ee, 0xfacc15];
     for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
       const col = fPalette[i % fPalette.length];
-      const jetMat = new THREE.MeshStandardMaterial({
+      const lampMat = new THREE.MeshStandardMaterial({
         color: col,
         emissive: col,
-        emissiveIntensity: 1.8,
+        emissiveIntensity: 2.0,
+      });
+      this.emissiveMaterials.push(lampMat);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 0.25, 8), lampMat);
+      lamp.position.set(Math.cos(ang) * 12.6, 0.72, Math.sin(ang) * 12.6);
+      fountainGroup.add(lamp);
+    }
+    this.group.add(fountainGroup);
+
+    // 喷泉水柱：中心主水柱 + 中圈 14 根斜水拱 + 外圈 24 根律动水柱
+    const makeJet = (bx: number, bz: number, rTop: number, rBot: number, col: number, phase: number, tiltX = 0, tiltZ = 0) => {
+      const jetMat = new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        emissive: col,
+        emissiveIntensity: 1.45,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.82,
       });
       this.emissiveMaterials.push(jetMat);
-      const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.45, 1, 8), jetMat);
-      const angle = (i / 24) * Math.PI * 2;
-      const rad = i % 2 === 0 ? 11 : 5.5;
-      const bx = 58 + Math.cos(angle) * rad;
-      const bz = 126 + Math.sin(angle) * rad;
+      const jet = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, 1, 8), jetMat);
       jet.position.set(bx, 0.5, bz);
+      jet.rotation.set(tiltX, 0, tiltZ);
       this.group.add(jet);
-      this.fountainJets.push({ mesh: jet, baseX: bx, baseZ: bz, phase: i * 0.45 });
+      this.fountainJets.push({ mesh: jet, baseX: bx, baseZ: bz, phase });
+    };
+
+    makeJet(58, 128, 0.35, 0.85, 0x38bdf8, 0);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      makeJet(
+        58 + Math.cos(a) * 6.8,
+        128 + Math.sin(a) * 6.8,
+        0.16,
+        0.38,
+        fPalette[i % fPalette.length],
+        i * 0.55,
+        Math.sin(a) * 0.22,
+        -Math.cos(a) * 0.22
+      );
+    }
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      makeJet(
+        58 + Math.cos(a) * 12.6,
+        128 + Math.sin(a) * 12.6,
+        0.14,
+        0.34,
+        fPalette[(i + 2) % fPalette.length],
+        i * 0.35
+      );
     }
 
     this.interactables.push({
@@ -708,18 +826,26 @@ export class QuanzhouCompactCity {
   }
 
   /**
-   * 6. 外围夜景天际线（绝对避开核心道路与广场，零穿帮）
+   * 6. 远景三段式现代大厦群（裙楼底座 + 玻璃幕墙主楼 + 屋顶塔冠/女儿墙）
    */
   private buildOuterSkyline(textures: ArchitecturalTextures) {
-    const count = 420;
+    const count = 360;
     this.outerSkylineMat = new THREE.MeshStandardMaterial({
-      color: 0x162033,
+      color: 0x3b4c6b,
       emissiveMap: textures.skyscraperNightEmissive,
       emissive: new THREE.Color(0xffffff),
       emissiveIntensity: 1.05,
-      roughness: 0.55,
+      roughness: 0.35,
+      metalness: 0.45,
     });
-    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.outerSkylineMat, count);
+    this.outerPodiumMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.8,
+    });
+
+    const towerInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.outerSkylineMat, count);
+    const podiumInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.outerPodiumMat, count);
+    const crownInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.outerPodiumMat, count);
     const dummy = new THREE.Object3D();
 
     let placed = 0;
@@ -732,25 +858,40 @@ export class QuanzhouCompactCity {
     while (placed < count) {
       const rx = (rand() - 0.5) * 1400;
       const rz = (rand() - 0.5) * 1400;
-      // 严格排除核心街区 [-128..128, -120..108] 和 晋江水面+桥 [z: 100..350]
-      if (Math.abs(rx) < 128 && rz > -120 && rz < 110) continue;
+      if (Math.abs(rx) < 130 && rz > -125 && rz < 110) continue;
       if (rz >= 98 && rz <= 355) continue;
-      // 留出南北延伸轴道路通道
       if (Math.abs(rx) < 22) continue;
 
-      const w = 14 + rand() * 20;
-      const d = 14 + rand() * 20;
-      const h = rz > 350 ? 35 + Math.pow(rand(), 1.5) * 95 : 18 + rand() * 45;
+      const w = 15 + rand() * 20;
+      const d = 15 + rand() * 20;
+      const h = rz > 350 ? 36 + Math.pow(rand(), 1.5) * 95 : 18 + rand() * 45;
+      const rotY = Math.floor(rand() * 4) * (Math.PI / 2);
 
-      dummy.position.set(rx, h / 2, rz);
-      dummy.scale.set(w, h, d);
-      dummy.rotation.y = Math.floor(rand() * 4) * (Math.PI / 2);
+      // 裙楼底座
+      dummy.position.set(rx, 3.0, rz);
+      dummy.scale.set(w * 1.18, 6.0, d * 1.18);
+      dummy.rotation.y = rotY;
       dummy.updateMatrix();
-      inst.setMatrixAt(placed, dummy.matrix);
+      podiumInst.setMatrixAt(placed, dummy.matrix);
+
+      // 主塔楼
+      dummy.position.set(rx, 6.0 + (h - 6.0) * 0.5, rz);
+      dummy.scale.set(w, h - 6.0, d);
+      dummy.updateMatrix();
+      towerInst.setMatrixAt(placed, dummy.matrix);
+
+      // 屋顶女儿墙/塔冠
+      dummy.position.set(rx, h + 1.4, rz);
+      dummy.scale.set(w * 0.62, 2.8, d * 0.62);
+      dummy.updateMatrix();
+      crownInst.setMatrixAt(placed, dummy.matrix);
+
       placed++;
     }
-    inst.instanceMatrix.needsUpdate = true;
-    this.group.add(inst);
+    podiumInst.instanceMatrix.needsUpdate = true;
+    towerInst.instanceMatrix.needsUpdate = true;
+    crownInst.instanceMatrix.needsUpdate = true;
+    this.group.add(podiumInst, towerInst, crownInst);
   }
 
   private buildNeonSkySign() {
@@ -886,10 +1027,13 @@ export class QuanzhouCompactCity {
       this.starsPoints.visible = false;
       this.neonSignMesh.visible = false;
       this.outerSkylineMat.emissiveIntensity = 0.04;
-      this.outerSkylineMat.color.setHex(0xcbd5e1);
+      this.outerSkylineMat.color.setHex(0x94a3b8);
+      this.outerPodiumMat.color.setHex(0xcbd5e1);
+      this.waterWaveMat.color.setHex(0x0284c7);
+      this.waterWaveMat.opacity = 0.42;
       this.waterTintMat.color.setHex(0x0ea5e9);
-      this.waterTintMat.opacity = 0.28;
-      for (const m of this.emissiveMaterials) m.emissiveIntensity = 0.08;
+      this.waterTintMat.opacity = 0.14;
+      for (const m of this.emissiveMaterials) m.emissiveIntensity = 0.12;
     } else if (time === 'sunset') {
       this.skyMat.uniforms.topColor.value.setHex(0x312e81);
       this.skyMat.uniforms.bottomColor.value.setHex(0xf97316);
@@ -897,8 +1041,11 @@ export class QuanzhouCompactCity {
       this.neonSignMesh.visible = true;
       this.outerSkylineMat.emissiveIntensity = 0.55;
       this.outerSkylineMat.color.setHex(0x334155);
+      this.outerPodiumMat.color.setHex(0x475569);
+      this.waterWaveMat.color.setHex(0x431407);
+      this.waterWaveMat.opacity = 0.5;
       this.waterTintMat.color.setHex(0x7c2d12);
-      this.waterTintMat.opacity = 0.32;
+      this.waterTintMat.opacity = 0.2;
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 0.9;
     } else {
       this.skyMat.uniforms.topColor.value.setHex(0x030712);
@@ -907,14 +1054,21 @@ export class QuanzhouCompactCity {
       this.neonSignMesh.visible = true;
       this.outerSkylineMat.emissiveIntensity = 1.05;
       this.outerSkylineMat.color.setHex(0x162033);
+      this.outerPodiumMat.color.setHex(0x1e293b);
+      this.waterWaveMat.color.setHex(0x0a2540);
+      this.waterWaveMat.opacity = 0.56;
       this.waterTintMat.color.setHex(0x051428);
-      this.waterTintMat.opacity = 0.42;
+      this.waterTintMat.opacity = 0.22;
       for (const m of this.emissiveMaterials) m.emissiveIntensity = 1.5;
     }
   }
 
   update(dt: number, elapsed: number, cameraPos: THREE.Vector3) {
     this.neonSignMesh.lookAt(cameraPos.x, this.neonSignMesh.position.y, cameraPos.z);
+
+    // 江水波纹法线滚动
+    this.waterNormalMap.offset.x = (elapsed * 0.018) % 1;
+    this.waterNormalMap.offset.y = (elapsed * 0.012) % 1;
 
     // 音乐喷泉律动
     for (const f of this.fountainJets) {
