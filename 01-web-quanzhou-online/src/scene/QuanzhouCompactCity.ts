@@ -1067,8 +1067,10 @@ export class QuanzhouCompactCity {
     this.neonSignMesh.lookAt(cameraPos.x, this.neonSignMesh.position.y, cameraPos.z);
 
     // 江水波纹法线滚动
-    this.waterNormalMap.offset.x = (elapsed * 0.018) % 1;
-    this.waterNormalMap.offset.y = (elapsed * 0.012) % 1;
+    if (this.waterNormalMap) {
+      this.waterNormalMap.offset.x = (elapsed * 0.018) % 1;
+      this.waterNormalMap.offset.y = (elapsed * 0.012) % 1;
+    }
 
     // 音乐喷泉律动
     for (const f of this.fountainJets) {

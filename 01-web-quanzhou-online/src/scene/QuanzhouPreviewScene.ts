@@ -78,6 +78,8 @@ export class QuanzhouPreviewScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    // 确保挂载前清空旧 canvas，避免 HMR / StrictMode 残留黑画布遮挡视口
+    container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
     this.composer = new EffectComposer(this.renderer);

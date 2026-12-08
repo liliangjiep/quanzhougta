@@ -229,8 +229,8 @@ export default function App() {
             </div>
           </div>
 
-          {/* 右上角拍照与互动按钮 */}
-          <div style={{ position: 'absolute', top: 14, right: 14, display: 'flex', gap: 8 }}>
+          {/* 右下角拍照与互动按钮（避免窄屏与左上角面板重叠） */}
+          <div style={{ position: 'absolute', bottom: 52, right: 14, display: 'flex', gap: 8 }}>
             <button
               onClick={() => sceneRef.current?.triggerFirework()}
               style={actionBtnStyle('#f59e0b')}
