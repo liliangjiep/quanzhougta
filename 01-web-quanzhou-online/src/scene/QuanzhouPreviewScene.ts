@@ -111,6 +111,9 @@ export class QuanzhouPreviewScene {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onClearKeys);
+    window.addEventListener('contextmenu', this.onClearKeys);
+    document.addEventListener('visibilitychange', this.onClearKeys);
 
     this.emitHud();
     this.animate();
@@ -323,9 +326,15 @@ export class QuanzhouPreviewScene {
     this.composer.setSize(width, height);
   };
 
+  private onClearKeys = () => {
+    this.keys.clear();
+  };
+
   private onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
     this.keys.add(e.code);
     if (e.code === 'KeyV') {
+      this.keys.clear();
       this.setCameraMode(this.cameraMode === 'gta' ? 'aerial' : 'gta');
     } else if (e.code === 'KeyF') {
       this.gtaController.toggleScooter();
@@ -337,8 +346,10 @@ export class QuanzhouPreviewScene {
     } else if (e.code === 'KeyL') {
       this.triggerSkyLantern();
     } else if (e.code === 'KeyZ') {
+      this.keys.clear();
       this.onPanelHotkey?.('task');
     } else if (e.code === 'KeyC') {
+      this.keys.clear();
       this.onPanelHotkey?.('wardrobe');
     }
   };
@@ -384,6 +395,9 @@ export class QuanzhouPreviewScene {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onClearKeys);
+    window.removeEventListener('contextmenu', this.onClearKeys);
+    document.removeEventListener('visibilitychange', this.onClearKeys);
     this.controls.dispose();
     this.textures.dispose();
     this.composer.dispose();
