@@ -1,31 +1,40 @@
 import * as THREE from 'three';
 import type { ColliderBox } from './SampleBlockBuilder';
+import type { HatItem } from './GameLoopManager';
 
 interface TrafficCar {
   group: THREE.Group;
+  axis: 'x' | 'z';
   dir: 1 | -1;
   speed: number;
-  laneZ: number;
+  minPos: number;
+  maxPos: number;
 }
 
-interface NpcWalker {
+export interface NpcWalker {
   group: THREE.Group;
+  name: string;
+  dialog: string;
   leftLeg: THREE.Mesh;
   rightLeg: THREE.Mesh;
+  axis: 'x' | 'z';
   dir: 1 | -1;
   speed: number;
-  sideZ: number;
+  minPos: number;
+  maxPos: number;
 }
 
 /**
- * 样板段简化 GTA 控制器：
- * - 主角碰撞体防穿墙/防穿柱（可走进骑楼走廊）
- * - 车辆严格沿双车道中心线行驶
- * - 路人严格在人行道散步
+ * 像素主角与城市交通控制器（支持实时换装、戴簪花围、骑小电驴上跨江大桥、碰撞洒汤回调）
  */
 export class MiniGtaController {
   public readonly group = new THREE.Group();
   public readonly playerGroup = new THREE.Group();
+
+  private torsoMat!: THREE.MeshStandardMaterial;
+  private pantsMat!: THREE.MeshStandardMaterial;
+  private hatGroup = new THREE.Group();
+
   private playerLeftArm!: THREE.Mesh;
   private playerRightArm!: THREE.Mesh;
   private playerLeftLeg!: THREE.Mesh;
@@ -35,23 +44,25 @@ export class MiniGtaController {
   public isRidingScooter = false;
 
   private colliders: ColliderBox[] = [];
+  private onImpact?: () => void;
   private velocityY = 0;
   private isGrounded = true;
   private walkPhase = 0;
   private playerYaw = Math.PI;
 
   private cars: TrafficCar[] = [];
-  private npcs: NpcWalker[] = [];
+  public readonly npcs: NpcWalker[] = [];
 
-  constructor() {
-    this.group.name = 'SampleMiniGta';
+  constructor(onImpact?: () => void) {
+    this.onImpact = onImpact;
+    this.group.name = 'CompactMiniGta';
     this.buildPixelPlayer();
     this.buildScooter();
     this.buildLaneCars();
-    this.buildSidewalkNpcs();
+    this.buildCityNpcs();
 
-    // 主角初始站在南侧人行道，面向北侧标杆骑楼
-    this.playerGroup.position.set(0, 0.16, 6.8);
+    // 主角初始站在钟楼北侧、西街口广场，一眼看到钟楼、东西塔与西街灯笼
+    this.playerGroup.position.set(12, 0.16, -10);
     this.playerGroup.rotation.y = Math.PI;
     this.group.add(this.playerGroup, this.scooterGroup);
   }
@@ -63,8 +74,8 @@ export class MiniGtaController {
   private buildPixelPlayer() {
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf7cfa8, roughness: 0.7 });
     const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 });
+    this.torsoMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7 });
+    this.pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
 
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), skinMat);
@@ -77,7 +88,10 @@ export class MiniGtaController {
     const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), eyeMat);
     eyeR.position.set(0.12, 1.87, 0.28);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.34), shirtMat);
+    // 头饰挂点
+    this.hatGroup.position.set(0, 2.18, 0);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.34), this.torsoMat);
     torso.position.y = 1.2;
     torso.castShadow = true;
 
@@ -90,9 +104,9 @@ export class MiniGtaController {
 
     const legGeo = new THREE.BoxGeometry(0.24, 0.76, 0.26);
     legGeo.translate(0, -0.38, 0);
-    this.playerLeftLeg = new THREE.Mesh(legGeo, pantsMat);
+    this.playerLeftLeg = new THREE.Mesh(legGeo, this.pantsMat);
     this.playerLeftLeg.position.set(-0.15, 0.8, 0);
-    this.playerRightLeg = new THREE.Mesh(legGeo, pantsMat);
+    this.playerRightLeg = new THREE.Mesh(legGeo, this.pantsMat);
     this.playerRightLeg.position.set(0.15, 0.8, 0);
 
     this.playerGroup.add(
@@ -100,6 +114,7 @@ export class MiniGtaController {
       hair,
       eyeL,
       eyeR,
+      this.hatGroup,
       torso,
       this.playerLeftArm,
       this.playerRightArm,
@@ -108,9 +123,52 @@ export class MiniGtaController {
     );
   }
 
+  /**
+   * 实时换装：服装颜色 + 头饰（含泉州特色蟳埔簪花围）
+   */
+  applyAppearance(shirtColor: number, pantsColor: number, hat: HatItem['id']) {
+    this.torsoMat.color.setHex(shirtColor);
+    this.pantsMat.color.setHex(pantsColor);
+
+    while (this.hatGroup.children.length > 0) {
+      this.hatGroup.remove(this.hatGroup.children[0]);
+    }
+
+    if (hat === 'zanhua') {
+      // 蟳埔簪花围：一圈绚丽像素鲜花花环
+      const flowerColors = [0xf43f5e, 0xfbbf24, 0xf472b6, 0xfb7185, 0xa855f7, 0xfef08a];
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const flower = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 0.18, 0.18),
+          new THREE.MeshStandardMaterial({
+            color: flowerColors[i % flowerColors.length],
+            emissive: flowerColors[i % flowerColors.length],
+            emissiveIntensity: 0.25,
+          })
+        );
+        flower.position.set(Math.cos(a) * 0.3, 0.04, Math.sin(a) * 0.3);
+        this.hatGroup.add(flower);
+      }
+    } else if (hat === 'helmet') {
+      const helmet = new THREE.Mesh(
+        new THREE.BoxGeometry(0.68, 0.32, 0.68),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 })
+      );
+      helmet.position.y = 0.02;
+      this.hatGroup.add(helmet);
+    } else if (hat === 'straw') {
+      const brim = new THREE.Mesh(
+        new THREE.ConeGeometry(0.68, 0.28, 12),
+        new THREE.MeshStandardMaterial({ color: 0xd6b370, roughness: 0.85 })
+      );
+      brim.position.y = 0.12;
+      this.hatGroup.add(brim);
+    }
+  }
+
   private buildScooter() {
-    // 停在标杆楼右侧人行道旁
-    this.scooterGroup.position.set(10.5, 0.16, -6.9);
+    this.scooterGroup.position.set(16, 0.16, -8);
     this.scooterGroup.rotation.y = -Math.PI / 2;
 
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, metalness: 0.3 });
@@ -118,18 +176,17 @@ export class MiniGtaController {
     const lampMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xfff3b0,
-      emissiveIntensity: 1.5,
+      emissiveIntensity: 2.0,
     });
 
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.42, 1.75), bodyMat);
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 1.8), bodyMat);
     chassis.position.y = 0.52;
-    chassis.castShadow = true;
     const frontColumn = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.9, 0.24), bodyMat);
     frontColumn.position.set(0, 0.96, 0.68);
-    const handlebar = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.1), darkMat);
+    const handlebar = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.08, 0.1), darkMat);
     handlebar.position.set(0, 1.38, 0.68);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.1), lampMat);
-    lamp.position.set(0, 1.2, 0.82);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.12), lampMat);
+    lamp.position.set(0, 1.2, 0.84);
 
     const wheelF = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.16, 12), darkMat);
     wheelF.rotation.z = Math.PI / 2;
@@ -141,44 +198,31 @@ export class MiniGtaController {
     this.scooterGroup.add(chassis, frontColumn, handlebar, lamp, wheelF, wheelB);
   }
 
-  /**
-   * 仅在主车道 (z = ±2.45) 规范行驶的 4 辆精细车辆
-   */
   private buildLaneCars() {
-    const configs: { color: number; dir: 1 | -1; laneZ: number; startX: number; speed: number }[] = [
-      { color: 0xef4444, dir: 1, laneZ: 2.45, startX: -55, speed: 12 },
-      { color: 0xf8fafc, dir: 1, laneZ: 2.45, startX: 15, speed: 12 },
-      { color: 0x3b82f6, dir: -1, laneZ: -2.45, startX: 50, speed: 13 },
-      { color: 0xf59e0b, dir: -1, laneZ: -2.45, startX: -20, speed: 13 },
-    ];
-
     const headLampMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xfff8d6,
-      emissiveIntensity: 1.8,
+      emissiveIntensity: 2.2,
     });
     const tailLampMat = new THREE.MeshStandardMaterial({
       color: 0xff2222,
       emissive: 0xff1e1e,
-      emissiveIntensity: 1.6,
+      emissiveIntensity: 2.0,
     });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
 
-    for (const cfg of configs) {
+    const makeCar = (color: number) => {
       const car = new THREE.Group();
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(1.85, 0.65, 4.1),
-        new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.35, metalness: 0.35 })
+        new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.35 })
       );
       body.position.y = 0.65;
-      body.castShadow = true;
-
       const cabin = new THREE.Mesh(
         new THREE.BoxGeometry(1.62, 0.56, 2.2),
         new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15, metalness: 0.5 })
       );
       cabin.position.set(0, 1.22, -0.15);
-      cabin.castShadow = true;
 
       for (const sx of [-0.62, 0.62]) {
         const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.1), headLampMat);
@@ -189,30 +233,75 @@ export class MiniGtaController {
       }
       for (const wz of [-1.25, 1.25]) {
         for (const wx of [-0.88, 0.88]) {
-          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 12), wheelMat);
+          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 10), wheelMat);
           w.rotation.z = Math.PI / 2;
           w.position.set(wx, 0.34, wz);
           car.add(w);
         }
       }
-
       car.add(body, cabin);
-      car.position.set(cfg.startX, 0, cfg.laneZ);
-      car.rotation.y = cfg.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
-      this.group.add(car);
-      this.cars.push({ group: car, dir: cfg.dir, speed: cfg.speed, laneZ: cfg.laneZ });
+      return car;
+    };
+
+    const ewConfigs: { color: number; dir: 1 | -1; z: number; x: number }[] = [
+      { color: 0xef4444, dir: 1, z: 3.1, x: -90 },
+      { color: 0xf8fafc, dir: 1, z: 3.1, x: -10 },
+      { color: 0x10b981, dir: 1, z: 3.1, x: 70 },
+      { color: 0x3b82f6, dir: -1, z: -3.1, x: 85 },
+      { color: 0xf59e0b, dir: -1, z: -3.1, x: 15 },
+      { color: 0xa855f7, dir: -1, z: -3.1, x: -65 },
+    ];
+    for (const c of ewConfigs) {
+      const m = makeCar(c.color);
+      m.position.set(c.x, 0, c.z);
+      m.rotation.y = c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      this.group.add(m);
+      this.cars.push({ group: m, axis: 'x', dir: c.dir, speed: 14, minPos: -115, maxPos: 115 });
     }
   }
 
-  /**
-   * 仅在人行道散步的 4 个像素路人 NPC
-   */
-  private buildSidewalkNpcs() {
-    const configs: { x: number; sideZ: number; dir: 1 | -1; color: number }[] = [
-      { x: -30, sideZ: -7.5, dir: 1, color: 0x10b981 },
-      { x: 25, sideZ: -7.5, dir: -1, color: 0xec4899 },
-      { x: -18, sideZ: 7.4, dir: 1, color: 0xf59e0b },
-      { x: 32, sideZ: 7.4, dir: -1, color: 0x6366f1 },
+  private buildCityNpcs() {
+    const configs = [
+      {
+        name: '西街阿嬷',
+        dialog: '“后生仔骑小电驴慢点哦，面线糊加醋肉才正宗！”',
+        x: 38,
+        z: -50,
+        axis: 'x' as const,
+        min: 28,
+        max: 88,
+        color: 0xf59e0b,
+      },
+      {
+        name: '簪花小妹',
+        dialog: '“攒够 50 闽南币就可以按 C 打开衣柜戴簪花围啦~”',
+        x: -42,
+        z: -24,
+        axis: 'x' as const,
+        min: -82,
+        max: -22,
+        color: 0xec4899,
+      },
+      {
+        name: '老泉州伯',
+        dialog: '“晚上九点去南边江边看音乐喷泉，还能按 G 放烟花！”',
+        x: 36,
+        z: 94,
+        axis: 'x' as const,
+        min: 18,
+        max: 90,
+        color: 0x10b981,
+      },
+      {
+        name: '游客小陈',
+        dialog: '“钟楼下面四通八达，前面开元寺东西塔可壮观了！”',
+        x: -16,
+        z: 8,
+        axis: 'x' as const,
+        min: -85,
+        max: 85,
+        color: 0x6366f1,
+      },
     ];
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf7cfa8 });
 
@@ -220,14 +309,11 @@ export class MiniGtaController {
       const npc = new THREE.Group();
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.52, 0.52), skinMat);
       head.position.y = 1.8;
-      head.castShadow = true;
       const body = new THREE.Mesh(
         new THREE.BoxGeometry(0.58, 0.7, 0.32),
         new THREE.MeshStandardMaterial({ color: c.color })
       );
       body.position.y = 1.15;
-      body.castShadow = true;
-
       const legGeo = new THREE.BoxGeometry(0.22, 0.74, 0.22);
       legGeo.translate(0, -0.37, 0);
       const legMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
@@ -237,10 +323,21 @@ export class MiniGtaController {
       rightLeg.position.set(0.14, 0.78, 0);
 
       npc.add(head, body, leftLeg, rightLeg);
-      npc.position.set(c.x, 0.16, c.sideZ);
-      npc.rotation.y = c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      npc.position.set(c.x, 0.2, c.z);
+      npc.rotation.y = Math.PI / 2;
       this.group.add(npc);
-      this.npcs.push({ group: npc, leftLeg, rightLeg, dir: c.dir, speed: 1.9, sideZ: c.sideZ });
+      this.npcs.push({
+        group: npc,
+        name: c.name,
+        dialog: c.dialog,
+        leftLeg,
+        rightLeg,
+        axis: c.axis,
+        dir: 1,
+        speed: 1.8,
+        minPos: c.min,
+        maxPos: c.max,
+      });
     }
   }
 
@@ -253,23 +350,38 @@ export class MiniGtaController {
       return false;
     }
     const dist = this.playerGroup.position.distanceTo(this.scooterGroup.position);
-    if (dist < 4.0) {
+    if (dist < 4.5) {
       this.isRidingScooter = true;
       return true;
     }
     return false;
   }
 
-  private getFloorHeight(z: number): number {
-    if (z <= -9.2) return 0.24; // 骑楼台基
-    if (Math.abs(z) >= 5.0) return 0.16; // 人行道
-    return 0; // 马路
+  /**
+   * 精确地面与跨江斜坡桥面高度计算
+   */
+  public getFloorHeight(x: number, z: number): number {
+    // 跨江斜坡引桥 (z: 92..118, |x| <= 6.2)
+    if (Math.abs(x) <= 6.2 && z >= 92 && z <= 118) {
+      return ((z - 92) / 26) * 6.5;
+    }
+    // 主跨江大桥 (z: 118..318, |x| <= 7.0)
+    if (Math.abs(x) <= 7.0 && z > 118 && z <= 318) {
+      return 6.5;
+    }
+    // 滨江大道与南北广场
+    if (z >= 86 && z <= 104) return 0.18;
+    if (Math.abs(x) >= 14 && z >= -96 && z <= -14) return 0.2;
+    if (Math.abs(z) >= 6 && Math.abs(z) <= 10) return 0.16;
+    return 0;
   }
 
   private resolveCollisions(nx: number, nz: number): [number, number] {
-    const r = this.isRidingScooter ? 0.65 : 0.42;
+    const r = this.isRidingScooter ? 0.68 : 0.44;
     let x = nx;
     let z = nz;
+    let collided = false;
+
     for (const box of this.colliders) {
       const closestX = Math.max(box.minX, Math.min(x, box.maxX));
       const closestZ = Math.max(box.minZ, Math.min(z, box.maxZ));
@@ -277,13 +389,28 @@ export class MiniGtaController {
       const dz = z - closestZ;
       const distSq = dx * dx + dz * dz;
       if (distSq < r * r) {
+        collided = true;
         const dist = Math.sqrt(distSq) || 0.001;
         const push = r - dist;
         x += (dx / dist) * push;
         z += (dz / dist) * push;
       }
     }
-    return [THREE.MathUtils.clamp(x, -76, 76), THREE.MathUtils.clamp(z, -24, 16)];
+
+    // 防止掉进晋江水里（除非在桥上 |x| <= 6.2）
+    if (z > 103.5 && Math.abs(x) > 6.2) {
+      z = 103.5;
+      collided = true;
+    }
+    if (z > 104 && Math.abs(x) > 6.2) {
+      x = Math.sign(x) * 6.2;
+    }
+
+    if (collided) {
+      this.onImpact?.();
+    }
+
+    return [THREE.MathUtils.clamp(x, -112, 112), THREE.MathUtils.clamp(z, -104, 314)];
   }
 
   update(dt: number, keys: Set<string>, cameraYaw: number, thirdPersonActive: boolean) {
@@ -297,7 +424,7 @@ export class MiniGtaController {
 
       const isMoving = moveX !== 0 || moveZ !== 0;
       const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      const speed = this.isRidingScooter ? 18 : isSprint ? 10 : 5.6;
+      const speed = this.isRidingScooter ? 22 : isSprint ? 12 : 6.5;
 
       if (isMoving) {
         const inputAngle = Math.atan2(moveX, moveZ);
@@ -310,19 +437,22 @@ export class MiniGtaController {
         this.playerGroup.position.x = rx;
         this.playerGroup.position.z = rz;
 
-        this.walkPhase += dt * (this.isRidingScooter ? 0 : isSprint ? 13 : 8.5);
+        this.walkPhase += dt * (this.isRidingScooter ? 0 : isSprint ? 13 : 9);
       } else {
         this.walkPhase = 0;
       }
 
       if (keys.has('Space') && this.isGrounded && !this.isRidingScooter) {
-        this.velocityY = 6.8;
+        this.velocityY = 7.2;
         this.isGrounded = false;
       }
       this.velocityY -= 18 * dt;
       this.playerGroup.position.y += this.velocityY * dt;
 
-      const floorY = this.getFloorHeight(this.playerGroup.position.z);
+      const floorY = this.getFloorHeight(
+        this.playerGroup.position.x,
+        this.playerGroup.position.z
+      );
       if (this.playerGroup.position.y <= floorY) {
         this.playerGroup.position.y = floorY;
         this.velocityY = 0;
@@ -346,26 +476,24 @@ export class MiniGtaController {
       }
     }
 
-    // 车辆在双车道平稳循环行驶
     for (const c of this.cars) {
       c.group.position.x += c.dir * c.speed * dt;
-      if (c.dir === 1 && c.group.position.x > 76) c.group.position.x = -76;
-      if (c.dir === -1 && c.group.position.x < -76) c.group.position.x = 76;
+      if (c.dir === 1 && c.group.position.x > c.maxPos) c.group.position.x = c.minPos;
+      if (c.dir === -1 && c.group.position.x < c.minPos) c.group.position.x = c.maxPos;
     }
 
-    // 人行道 NPC 散步
     for (const n of this.npcs) {
       n.group.position.x += n.dir * n.speed * dt;
-      if (n.dir === 1 && n.group.position.x > 65) {
+      if (n.dir === 1 && n.group.position.x > n.maxPos) {
         n.dir = -1;
         n.group.rotation.y = -Math.PI / 2;
-      } else if (n.dir === -1 && n.group.position.x < -65) {
+      } else if (n.dir === -1 && n.group.position.x < n.minPos) {
         n.dir = 1;
         n.group.rotation.y = Math.PI / 2;
       }
-      const t = performance.now() * 0.008;
-      n.leftLeg.rotation.x = Math.sin(t) * 0.48;
-      n.rightLeg.rotation.x = -Math.sin(t) * 0.48;
+      const t = performance.now() * 0.007;
+      n.leftLeg.rotation.x = Math.sin(t) * 0.45;
+      n.rightLeg.rotation.x = -Math.sin(t) * 0.45;
     }
   }
 }

@@ -172,7 +172,7 @@ export function buildWestStreetSampleBlock(textures: ArchitecturalTextures): Sam
 
   const loader = new GLTFLoader();
   loader.load(
-    '/models/qilou.glb',
+    '/models/qilou.glb?v=2',
     (gltf) => {
       const model = gltf.scene;
       model.traverse((child) => {

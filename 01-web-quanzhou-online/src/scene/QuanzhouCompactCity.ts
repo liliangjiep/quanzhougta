@@ -1,0 +1,722 @@
+import * as THREE from 'three';
+import { ArchitecturalTextures } from './ProceduralTextures';
+import { buildKaiyuanPagoda } from './LandmarkBuilders';
+import type { ColliderBox } from './SampleBlockBuilder';
+
+interface FountainJet {
+  mesh: THREE.Mesh;
+  baseX: number;
+  baseZ: number;
+  phase: number;
+}
+
+interface SkyLantern {
+  group: THREE.Group;
+  speedY: number;
+  swayPhase: number;
+  age: number;
+}
+
+interface FireworkBurst {
+  points: THREE.Points;
+  velocities: Float32Array;
+  age: number;
+  maxAge: number;
+}
+
+export interface InteractablePoint {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  radius: number;
+  kind: 'stall' | 'incense' | 'fountain' | 'delivery';
+}
+
+/**
+ * 紧凑型零穿帮《泉州 Online》夜景城市：
+ * - 严格按坐标分区的十字主干道 + 跨江斜坡拱桥
+ * - 西北区：开元寺广场（东西塔 + 烧香炉）
+ * - 东北区：西街石板步行街（整齐红砖骑楼 + 面线糊摊）
+ * - 中央：泉州钟楼（四柱跨路口，不挡车道）
+ * - 南侧：晋江水面 + 发光拱桥 + 音乐喷泉 + 烟花/孔明灯
+ * - 外围：严格避开核心区的夜景亮灯天际线
+ */
+export class QuanzhouCompactCity {
+  public readonly group = new THREE.Group();
+  public readonly colliders: ColliderBox[] = [];
+  public readonly interactables: InteractablePoint[] = [];
+
+  private fountainJets: FountainJet[] = [];
+  private skyLanterns: SkyLantern[] = [];
+  private fireworks: FireworkBurst[] = [];
+  private neonSignMesh!: THREE.Mesh;
+  private goalBeacon!: THREE.Group;
+  private emissiveMaterials: THREE.MeshStandardMaterial[] = [];
+
+  constructor(textures: ArchitecturalTextures) {
+    this.group.name = 'QuanzhouCompactCity';
+    this.buildRoadsAndSidewalks(textures);
+    this.buildBellTowerCenter();
+    this.buildKaiyuanTemplePlaza(textures);
+    this.buildWestStreetDistrict(textures);
+    this.buildRiverBridgeAndFountain();
+    this.buildOuterSkyline(textures);
+    this.buildNeonSkySign();
+    this.buildGoalBeacon();
+  }
+
+  /**
+   * 1. 严格分区的十字主干道与人行道
+   */
+  private buildRoadsAndSidewalks(textures: ArchitecturalTextures) {
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.85 });
+    const sidewalkMat = new THREE.MeshStandardMaterial({
+      map: textures.stoneRoadMap,
+      color: 0x64748b,
+      roughness: 0.88,
+    });
+    const lineMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+
+    // 东西主干道 (z: -6 ~ 6, x: -120 ~ 120)
+    const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(240, 0.08, 12), roadMat);
+    ewRoad.position.set(0, -0.04, 0);
+    ewRoad.receiveShadow = true;
+    this.group.add(ewRoad);
+
+    // 东西人行道
+    for (const side of [-1, 1]) {
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(240, 0.16, 4), sidewalkMat);
+      sw.position.set(0, 0.08, side * 8);
+      sw.receiveShadow = true;
+      this.group.add(sw);
+    }
+
+    // 南北主干道 (x: -6 ~ 6, z: -110 ~ 95)
+    const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(12, 0.08, 205), roadMat);
+    nsRoad.position.set(0, -0.04, -7.5);
+    nsRoad.receiveShadow = true;
+    this.group.add(nsRoad);
+
+    // 东西/南北黄线
+    const ewLine = new THREE.Mesh(new THREE.PlaneGeometry(240, 0.18), lineMat);
+    ewLine.rotation.x = -Math.PI / 2;
+    ewLine.position.set(0, 0.01, 0);
+    const nsLine = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 205), lineMat);
+    nsLine.rotation.x = -Math.PI / 2;
+    nsLine.position.set(0, 0.01, -7.5);
+    this.group.add(ewLine, nsLine);
+
+    // 南侧滨江大道 (z: 86 ~ 104, x: -120 ~ 120)
+    const riverside = new THREE.Mesh(new THREE.BoxGeometry(240, 0.18, 18), sidewalkMat);
+    riverside.position.set(0, 0.09, 95);
+    riverside.receiveShadow = true;
+    this.group.add(riverside);
+
+    // 滨江护栏灯带（x: -120..-9 和 9..120，中间留给上桥引桥）
+    const railGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.4,
+    });
+    this.emissiveMaterials.push(railGlowMat);
+    for (const [rx, rw] of [
+      [-64.5, 111],
+      [64.5, 111],
+    ]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.85, 0.4), railGlowMat);
+      rail.position.set(rx, 0.6, 103.8);
+      this.group.add(rail);
+      this.colliders.push({
+        minX: rx - rw / 2,
+        maxX: rx + rw / 2,
+        minZ: 103.3,
+        maxZ: 104.3,
+      });
+    }
+  }
+
+  /**
+   * 2. 十字路口中央：泉州钟楼（四柱跨在人行道角上，中间车流畅通）
+   */
+  private buildBellTowerCenter() {
+    const tower = new THREE.Group();
+    tower.name = 'QuanzhouBellTower';
+
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xede8dc, roughness: 0.72 });
+    const clockMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e7,
+      emissive: 0xffd27d,
+      emissiveIntensity: 1.1,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x1f5143, roughness: 0.65 });
+    this.emissiveMaterials.push(clockMat);
+
+    // 四根大柱刚好落在十字路口四角安全岛 (x=±7.2, z=±7.2)
+    for (const px of [-7.2, 7.2]) {
+      for (const pz of [-7.2, 7.2]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(1.4, 6.2, 1.4), whiteMat);
+        p.position.set(px, 3.1, pz);
+        p.castShadow = true;
+        tower.add(p);
+        this.colliders.push({
+          minX: px - 0.8,
+          maxX: px + 0.8,
+          minZ: pz - 0.8,
+          maxZ: pz + 0.8,
+        });
+      }
+    }
+
+    // 悬空二层钟楼楼体（y = 6.2 ~ 10.6，下方净高 6.2m 车人畅通）
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(15.6, 4.4, 15.6), whiteMat);
+    upper.position.y = 8.4;
+    upper.castShadow = true;
+    tower.add(upper);
+
+    // 四面大时钟
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const dial = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.3, 24), clockMat);
+      dial.rotation.x = Math.PI / 2;
+      dial.rotation.z = a;
+      dial.position.set(Math.sin(a) * 7.9, 8.6, Math.cos(a) * 7.9);
+      tower.add(dial);
+    }
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(12.2, 5.2, 4), roofMat);
+    roof.position.y = 13.2;
+    roof.rotation.y = Math.PI / 4;
+    tower.add(roof);
+
+    this.group.add(tower);
+    this.interactables.push({
+      id: 'belltower',
+      label: '泉州钟楼',
+      x: 0,
+      z: 14,
+      radius: 6,
+      kind: 'delivery',
+    });
+  }
+
+  /**
+   * 3. 西北区：开元寺广场（东西塔 + 烧香祈福炉）
+   */
+  private buildKaiyuanTemplePlaza(textures: ArchitecturalTextures) {
+    const plazaMat = new THREE.MeshStandardMaterial({
+      map: textures.graniteMap,
+      color: 0x6b7280,
+      roughness: 0.88,
+    });
+    // 广场区域 x: -96 ~ -14, z: -96 ~ -14
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(82, 0.2, 82), plazaMat);
+    plaza.position.set(-55, 0.1, -55);
+    plaza.receiveShadow = true;
+    this.group.add(plaza);
+
+    // 东塔（镇国塔 48m）与西塔（仁寿塔 44m）
+    const eastPagoda = buildKaiyuanPagoda('镇国塔（东塔）', 48, textures);
+    eastPagoda.group.position.set(-36, 0.2, -62);
+    const westPagoda = buildKaiyuanPagoda('仁寿塔（西塔）', 44, textures);
+    westPagoda.group.position.set(-74, 0.2, -62);
+    this.group.add(eastPagoda.group, westPagoda.group);
+    this.emissiveMaterials.push(...eastPagoda.emissiveMats, ...westPagoda.emissiveMats);
+
+    // 双塔底座碰撞
+    for (const px of [-36, -74]) {
+      this.colliders.push({ minX: px - 8.5, maxX: px + 8.5, minZ: -70.5, maxZ: -53.5 });
+      const spot = new THREE.PointLight(0xffb347, 55, 75, 1.4);
+      spot.position.set(px, 24, -48);
+      this.group.add(spot);
+    }
+
+    // 烧香祈福香炉（x = -55, z = -34）
+    const bronzeMat = new THREE.MeshStandardMaterial({
+      color: 0x78350f,
+      metalness: 0.65,
+      roughness: 0.35,
+    });
+    const glowCoalMat = new THREE.MeshStandardMaterial({
+      color: 0xff4500,
+      emissive: 0xff5500,
+      emissiveIntensity: 1.8,
+    });
+    this.emissiveMaterials.push(glowCoalMat);
+
+    const censer = new THREE.Group();
+    const cBase = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.9, 0.8, 12), bronzeMat);
+    cBase.position.y = 0.6;
+    const cPot = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.0, 1.3, 16), bronzeMat);
+    cPot.position.y = 1.65;
+    const cCoal = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.15, 16), glowCoalMat);
+    cCoal.position.y = 2.3;
+    censer.add(cBase, cPot, cCoal);
+    censer.position.set(-55, 0.2, -34);
+    this.group.add(censer);
+    this.colliders.push({ minX: -57, maxX: -53, minZ: -36, maxZ: -32 });
+
+    this.interactables.push({
+      id: 'kaiyuan_incense',
+      label: '开元寺祈福香炉',
+      x: -55,
+      z: -30,
+      radius: 4.5,
+      kind: 'incense',
+    });
+    this.interactables.push({
+      id: 'kaiyuan_gate',
+      label: '开元寺广场',
+      x: -55,
+      z: -18,
+      radius: 5.5,
+      kind: 'delivery',
+    });
+  }
+
+  /**
+   * 4. 东北区：西街石板步行街（整齐排列的红砖骑楼 + 面线糊摊）
+   */
+  private buildWestStreetDistrict(textures: ArchitecturalTextures) {
+    const streetFloor = new THREE.Mesh(
+      new THREE.BoxGeometry(88, 0.2, 82),
+      new THREE.MeshStandardMaterial({
+        map: textures.stoneRoadMap,
+        color: 0x57534e,
+        roughness: 0.88,
+      })
+    );
+    streetFloor.position.set(58, 0.1, -55);
+    streetFloor.receiveShadow = true;
+    this.group.add(streetFloor);
+
+    const brickMat = new THREE.MeshStandardMaterial({
+      map: textures.redBrickMap,
+      bumpMap: textures.redBrickBump,
+      bumpScale: 0.14,
+      roughness: 0.82,
+    });
+    const facadeMat = new THREE.MeshStandardMaterial({
+      map: textures.facadeDayMap,
+      emissiveMap: textures.facadeNightEmissive,
+      emissive: new THREE.Color(0xffc978),
+      emissiveIntensity: 1.05,
+      color: 0xe7e0d4,
+    });
+    const tileMat = new THREE.MeshStandardMaterial({
+      map: textures.greyTileMap,
+      color: 0x374151,
+      roughness: 0.85,
+    });
+    const lanternMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xff4522,
+      emissiveIntensity: 1.6,
+    });
+    this.emissiveMaterials.push(facadeMat, lanternMat);
+
+    // 沿步行街 (z = -50) 北排 (z = -68) 和南排 (z = -32) 整齐各摆 4 栋骑楼，绝对不挡路！
+    const xList = [26, 46, 66, 86];
+    for (const bx of xList) {
+      for (const bz of [-68, -32]) {
+        const house = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(15, 7.6, 12), brickMat);
+        body.position.y = 3.8;
+        body.castShadow = true;
+        const win = new THREE.Mesh(new THREE.BoxGeometry(15.1, 4.2, 12.1), facadeMat);
+        win.position.y = 4.6;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(10.8, 3.0, 4), tileMat);
+        roof.position.y = 9.1;
+        roof.rotation.y = Math.PI / 4;
+
+        // 门口挂红灯笼
+        const l1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), lanternMat);
+        l1.position.set(-4, 3.2, bz < -50 ? 6.4 : -6.4);
+        const l2 = l1.clone();
+        l2.position.x = 4;
+
+        house.add(body, win, roof, l1, l2);
+        house.position.set(bx, 0.2, bz);
+        this.group.add(house);
+
+        this.colliders.push({
+          minX: bx - 7.7,
+          maxX: bx + 7.7,
+          minZ: bz - 6.2,
+          maxZ: bz + 6.2,
+        });
+      }
+    }
+
+    // 西街面线糊外卖摊位（x = 24, z = -49）
+    const stall = new THREE.Group();
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.1, 1.5), woodMat);
+    cart.position.y = 0.75;
+    const canopy = new THREE.Mesh(
+      new THREE.BoxGeometry(3.6, 0.15, 2.2),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, emissive: 0x7f1d1d, emissiveIntensity: 0.5 })
+    );
+    canopy.position.y = 2.65;
+    const pot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.4, 0.45, 14),
+      new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.8 })
+    );
+    pot.position.set(-0.6, 1.5, 0);
+    stall.add(cart, canopy, pot);
+    stall.position.set(24, 0.2, -49);
+    this.group.add(stall);
+    this.colliders.push({ minX: 22.2, maxX: 25.8, minZ: -50, maxZ: -48 });
+
+    this.interactables.push({
+      id: 'west_street_stall',
+      label: '西街面线糊摊（接外卖单）',
+      x: 24,
+      z: -45,
+      radius: 4.5,
+      kind: 'stall',
+    });
+  }
+
+  /**
+   * 5. 晋江水域 + 跨江发光斜坡拱桥 + 动态音乐喷泉
+   */
+  private buildRiverBridgeAndFountain() {
+    // 晋江江面 (z: 104 ~ 340)
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(1800, 236),
+      new THREE.MeshStandardMaterial({
+        color: 0x071830,
+        emissive: 0x041022,
+        emissiveIntensity: 0.45,
+        roughness: 0.1,
+        metalness: 0.88,
+      })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(0, -0.35, 222);
+    this.group.add(water);
+
+    // 跨江大桥：引桥 (z: 92..118 平滑从 y=0 升至 y=6.5)，主桥 (z: 118..318, y=6.5)
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+    const neonOrange = new THREE.MeshStandardMaterial({
+      color: 0xff7b29,
+      emissive: 0xff6a1a,
+      emissiveIntensity: 2.1,
+    });
+    const neonGold = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.7,
+    });
+    this.emissiveMaterials.push(neonOrange, neonGold);
+
+    // 引桥斜坡
+    const rampLen = Math.hypot(26, 6.5);
+    const rampAngle = Math.atan2(6.5, 26);
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(12, 0.6, rampLen), deckMat);
+    ramp.position.set(0, 3.25 - 0.3, 105);
+    ramp.rotation.x = -rampAngle;
+    this.group.add(ramp);
+
+    // 主桥面
+    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(14, 0.9, 200), deckMat);
+    bridgeDeck.position.set(0, 6.05, 218);
+    this.group.add(bridgeDeck);
+
+    // 两侧桥灯带 + 2 跨发光拱肋
+    for (const sx of [-6.8, 6.8]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, 200), neonGold);
+      strip.position.set(sx, 6.6, 218);
+      this.group.add(strip);
+
+      for (const cz of [168, 268]) {
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sx, 6.5, cz - 46),
+          new THREE.Vector3(sx, 26, cz - 22),
+          new THREE.Vector3(sx, 33, cz),
+          new THREE.Vector3(sx, 26, cz + 22),
+          new THREE.Vector3(sx, 6.5, cz + 46),
+        ]);
+        const arch = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.7, 8, false), neonOrange);
+        this.group.add(arch);
+      }
+    }
+
+    // 桥下水中倒影光带
+    const reflect = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 200),
+      new THREE.MeshBasicMaterial({ color: 0xff7b29, transparent: true, opacity: 0.22 })
+    );
+    reflect.rotation.x = -Math.PI / 2;
+    reflect.position.set(0, -0.28, 218);
+    this.group.add(reflect);
+
+    // 动态音乐喷泉（位于东侧江面 x = 58, z = 126）
+    const fPalette = [0x38bdf8, 0xa855f7, 0xf43f5e, 0x22d3ee, 0xfacc15];
+    for (let i = 0; i < 24; i++) {
+      const col = fPalette[i % fPalette.length];
+      const jetMat = new THREE.MeshStandardMaterial({
+        color: col,
+        emissive: col,
+        emissiveIntensity: 1.8,
+        transparent: true,
+        opacity: 0.85,
+      });
+      this.emissiveMaterials.push(jetMat);
+      const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.45, 1, 8), jetMat);
+      const angle = (i / 24) * Math.PI * 2;
+      const rad = i % 2 === 0 ? 11 : 5.5;
+      const bx = 58 + Math.cos(angle) * rad;
+      const bz = 126 + Math.sin(angle) * rad;
+      jet.position.set(bx, 0.5, bz);
+      this.group.add(jet);
+      this.fountainJets.push({ mesh: jet, baseX: bx, baseZ: bz, phase: i * 0.45 });
+    }
+
+    this.interactables.push({
+      id: 'fountain_plaza',
+      label: '晋江音乐喷泉观景台',
+      x: 58,
+      z: 98,
+      radius: 6,
+      kind: 'fountain',
+    });
+    this.interactables.push({
+      id: 'bridge_north',
+      label: '跨江大桥桥头',
+      x: 0,
+      z: 90,
+      radius: 5.5,
+      kind: 'delivery',
+    });
+    this.interactables.push({
+      id: 'bridge_center',
+      label: '跨江大桥中心观景台',
+      x: 0,
+      z: 218,
+      radius: 6.5,
+      kind: 'delivery',
+    });
+  }
+
+  /**
+   * 6. 外围夜景天际线（绝对避开核心道路与广场，零穿帮）
+   */
+  private buildOuterSkyline(textures: ArchitecturalTextures) {
+    const count = 420;
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x162033,
+      emissiveMap: textures.skyscraperNightEmissive,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 1.05,
+      roughness: 0.55,
+    });
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, count);
+    const dummy = new THREE.Object3D();
+
+    let placed = 0;
+    let seed = 2026;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    while (placed < count) {
+      const rx = (rand() - 0.5) * 1400;
+      const rz = (rand() - 0.5) * 1400;
+      // 严格排除核心街区 [-128..128, -120..108] 和 晋江水面+桥 [z: 100..350]
+      if (Math.abs(rx) < 128 && rz > -120 && rz < 110) continue;
+      if (rz >= 98 && rz <= 355) continue;
+      // 留出南北延伸轴道路通道
+      if (Math.abs(rx) < 22) continue;
+
+      const w = 14 + rand() * 20;
+      const d = 14 + rand() * 20;
+      const h = rz > 350 ? 35 + Math.pow(rand(), 1.5) * 95 : 18 + rand() * 45;
+
+      dummy.position.set(rx, h / 2, rz);
+      dummy.scale.set(w, h, d);
+      dummy.rotation.y = Math.floor(rand() * 4) * (Math.PI / 2);
+      dummy.updateMatrix();
+      inst.setMatrixAt(placed, dummy.matrix);
+      placed++;
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    this.group.add(inst);
+  }
+
+  private buildNeonSkySign() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 220;
+    const ctx = canvas.getContext('2d')!;
+    ctx.shadowColor = '#ff8a3d';
+    ctx.shadowBlur = 22;
+    ctx.strokeStyle = '#ffd1a3';
+    ctx.lineWidth = 4;
+    ctx.font = 'bold 88px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeText('泉州 Online · 刺桐城', 512, 95);
+    ctx.fillStyle = '#fff5e6';
+    ctx.fillText('泉州 Online · 刺桐城', 512, 95);
+
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.font = 'bold 30px "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText('开元寺 · 西街 · 钟楼 · 晋江音乐喷泉', 512, 168);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.neonSignMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(180, 39),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false })
+    );
+    this.neonSignMesh.position.set(0, 88, 290);
+    this.group.add(this.neonSignMesh);
+  }
+
+  private buildGoalBeacon() {
+    this.goalBeacon = new THREE.Group();
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 55, 16, 1, true), beamMat);
+    beam.position.y = 27.5;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.8, 2.5, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.25;
+    this.goalBeacon.add(beam, ring);
+    this.goalBeacon.visible = false;
+    this.group.add(this.goalBeacon);
+  }
+
+  setDeliveryTarget(pos: { x: number; y: number; z: number } | null) {
+    if (!pos) {
+      this.goalBeacon.visible = false;
+      return;
+    }
+    this.goalBeacon.visible = true;
+    this.goalBeacon.position.set(pos.x, pos.y, pos.z);
+  }
+
+  /**
+   * 玩家放烟花 (G 键)
+   */
+  launchFirework(nearX: number, nearZ: number) {
+    const count = 85;
+    const positions = new Float32Array(count * 3);
+    const velocities = new Float32Array(count * 3);
+    const ox = nearX + (Math.random() - 0.5) * 40;
+    const oy = 48 + Math.random() * 28;
+    const oz = Math.max(nearZ + 25, 125) + Math.random() * 45;
+    const palettes = [0xff6b6b, 0xfeca57, 0x48dbfb, 0xff9ff3, 0xff9f43];
+    const col = palettes[Math.floor(Math.random() * palettes.length)];
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = ox;
+      positions[i * 3 + 1] = oy;
+      positions[i * 3 + 2] = oz;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const spd = 14 + Math.random() * 18;
+      velocities[i * 3] = Math.sin(phi) * Math.cos(theta) * spd;
+      velocities[i * 3 + 1] = Math.cos(phi) * spd;
+      velocities[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * spd;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: col,
+      size: 3.0,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    this.group.add(points);
+    this.fireworks.push({ points, velocities, age: 0, maxAge: 2.2 });
+  }
+
+  /**
+   * 玩家放孔明灯 (L 键)
+   */
+  launchSkyLantern(x: number, z: number) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.3, 0.9, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0xffedd5,
+        emissive: 0xff7b29,
+        emissiveIntensity: 2.2,
+      })
+    );
+    g.add(body);
+    g.position.set(x, 2.2, z);
+    this.group.add(g);
+    this.skyLanterns.push({
+      group: g,
+      speedY: 2.6 + Math.random() * 1.2,
+      swayPhase: Math.random() * Math.PI * 2,
+      age: 0,
+    });
+  }
+
+  update(dt: number, elapsed: number, cameraPos: THREE.Vector3) {
+    this.neonSignMesh.lookAt(cameraPos.x, this.neonSignMesh.position.y, cameraPos.z);
+
+    // 音乐喷泉律动
+    for (const f of this.fountainJets) {
+      const h = 4 + Math.abs(Math.sin(elapsed * 2.4 + f.phase)) * 18;
+      f.mesh.scale.set(1, h, 1);
+      f.mesh.position.y = h / 2;
+    }
+
+    // 孔明灯缓缓升空
+    for (let i = this.skyLanterns.length - 1; i >= 0; i--) {
+      const l = this.skyLanterns[i];
+      l.age += dt;
+      l.group.position.y += l.speedY * dt;
+      l.group.position.x += Math.sin(elapsed * 1.2 + l.swayPhase) * 0.6 * dt;
+      if (l.age > 24) {
+        this.group.remove(l.group);
+        this.skyLanterns.splice(i, 1);
+      }
+    }
+
+    // 烟花物理下落
+    for (let i = this.fireworks.length - 1; i >= 0; i--) {
+      const fw = this.fireworks[i];
+      fw.age += dt;
+      if (fw.age >= fw.maxAge) {
+        this.group.remove(fw.points);
+        fw.points.geometry.dispose();
+        (fw.points.material as THREE.Material).dispose();
+        this.fireworks.splice(i, 1);
+        continue;
+      }
+      const posAttr = fw.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let p = 0; p < posAttr.count; p++) {
+        fw.velocities[p * 3 + 1] -= 10 * dt;
+        posAttr.setXYZ(
+          p,
+          posAttr.getX(p) + fw.velocities[p * 3] * dt,
+          posAttr.getY(p) + fw.velocities[p * 3 + 1] * dt,
+          posAttr.getZ(p) + fw.velocities[p * 3 + 2] * dt
+        );
+      }
+      posAttr.needsUpdate = true;
+      (fw.points.material as THREE.PointsMaterial).opacity = 1 - fw.age / fw.maxAge;
+    }
+  }
+}
