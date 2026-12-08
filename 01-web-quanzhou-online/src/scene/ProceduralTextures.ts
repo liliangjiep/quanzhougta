@@ -1,0 +1,204 @@
+import * as THREE from 'three';
+
+export interface ArchitecturalTextures {
+  redBrickMap: THREE.CanvasTexture;
+  redBrickBump: THREE.CanvasTexture;
+  greyTileMap: THREE.CanvasTexture;
+  greyTileBump: THREE.CanvasTexture;
+  graniteMap: THREE.CanvasTexture;
+  facadeDayMap: THREE.CanvasTexture;
+  facadeNightEmissive: THREE.CanvasTexture;
+  skyscraperNightEmissive: THREE.CanvasTexture;
+  stoneRoadMap: THREE.CanvasTexture;
+  dispose: () => void;
+}
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  return [canvas, ctx];
+}
+
+function toRepeatTexture(
+  canvas: HTMLCanvasElement,
+  repeatX: number,
+  repeatY: number,
+  isColor = true
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  if (isColor) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * 生成闽南红砖、灰瓦、花岗岩、骑楼立面、现代高楼夜景亮灯网格与石板路纹理
+ */
+export function createArchitecturalTextures(): ArchitecturalTextures {
+  // 1. 闽南红砖墙
+  const [brickCanvas, bCtx] = makeCanvas(256, 256);
+  const [brickBumpCanvas, bbCtx] = makeCanvas(256, 256);
+  bCtx.fillStyle = '#c8bfb4';
+  bCtx.fillRect(0, 0, 256, 256);
+  bbCtx.fillStyle = '#333333';
+  bbCtx.fillRect(0, 0, 256, 256);
+
+  const rows = 12;
+  const cols = 6;
+  const rowH = 256 / rows;
+  const colW = 256 / cols;
+  const brickPalette = ['#a63a28', '#b8432e', '#943121', '#c14b34', '#8b2e20'];
+
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * (colW / 2);
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset + 2;
+      const y = r * rowH + 2;
+      const w = colW - 4;
+      const h = rowH - 4;
+      bCtx.fillStyle = brickPalette[(r * 7 + c * 3 + 12) % brickPalette.length];
+      bCtx.fillRect(x, y, w, h);
+      bbCtx.fillStyle = '#dcdcdc';
+      bbCtx.fillRect(x, y, w, h);
+    }
+  }
+  const redBrickMap = toRepeatTexture(brickCanvas, 2, 2, true);
+  const redBrickBump = toRepeatTexture(brickBumpCanvas, 2, 2, false);
+
+  // 2. 闽南灰瓦
+  const [tileCanvas, tCtx] = makeCanvas(256, 256);
+  const [tileBumpCanvas, tbCtx] = makeCanvas(256, 256);
+  tCtx.fillStyle = '#3d444d';
+  tCtx.fillRect(0, 0, 256, 256);
+  tbCtx.fillStyle = '#666666';
+  tbCtx.fillRect(0, 0, 256, 256);
+
+  const ribCount = 16;
+  const ribW = 256 / ribCount;
+  for (let i = 0; i < ribCount; i++) {
+    const x = i * ribW;
+    const grad = tCtx.createLinearGradient(x, 0, x + ribW, 0);
+    grad.addColorStop(0, '#2a3038');
+    grad.addColorStop(0.45, '#555e69');
+    grad.addColorStop(1, '#262b32');
+    tCtx.fillStyle = grad;
+    tCtx.fillRect(x, 0, ribW, 256);
+
+    const bGrad = tbCtx.createLinearGradient(x, 0, x + ribW, 0);
+    bGrad.addColorStop(0, '#222222');
+    bGrad.addColorStop(0.5, '#eeeeee');
+    bGrad.addColorStop(1, '#222222');
+    tbCtx.fillStyle = bGrad;
+    tbCtx.fillRect(x, 0, ribW, 256);
+  }
+  const greyTileMap = toRepeatTexture(tileCanvas, 3, 2, true);
+  const greyTileBump = toRepeatTexture(tileBumpCanvas, 3, 2, false);
+
+  // 3. 花岗岩条石
+  const [graniteCanvas, gCtx] = makeCanvas(256, 256);
+  gCtx.fillStyle = '#bfb9ae';
+  gCtx.fillRect(0, 0, 256, 256);
+  for (let r = 0; r < 10; r++) {
+    const y = r * 25.6;
+    const offset = (r % 2) * 32;
+    for (let c = -1; c < 5; c++) {
+      const shade = 175 + ((r * 13 + c * 17) % 28);
+      gCtx.fillStyle = `rgb(${shade}, ${shade - 5}, ${shade - 12})`;
+      gCtx.fillRect(c * 64 + offset + 1, y + 1, 62, 23.6);
+    }
+  }
+  const graniteMap = toRepeatTexture(graniteCanvas, 2, 2, true);
+
+  // 4. 骑楼立面窗格
+  const [facadeCanvas, fCtx] = makeCanvas(256, 256);
+  const [emissiveCanvas, eCtx] = makeCanvas(256, 256);
+  fCtx.fillStyle = '#dfd8cc';
+  fCtx.fillRect(0, 0, 256, 256);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, 256, 256);
+
+  const cellW = 64;
+  const cellH = 64;
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      const wx = c * cellW + 14;
+      const wy = r * cellH + 12;
+      const ww = cellW - 28;
+      const wh = cellH - 22;
+      fCtx.fillStyle = '#5c4033';
+      fCtx.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+      fCtx.fillStyle = '#2d3b48';
+      fCtx.fillRect(wx, wy, ww, wh);
+      if ((r * 11 + c * 7) % 10 < 7) {
+        eCtx.fillStyle = (r + c) % 3 === 0 ? '#ffd27d' : '#ffae52';
+        eCtx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+      }
+    }
+  }
+  const facadeDayMap = toRepeatTexture(facadeCanvas, 1, 1, true);
+  const facadeNightEmissive = toRepeatTexture(emissiveCanvas, 1, 1, true);
+
+  // 5. 城市高楼夜景万家灯火矩阵（柳州Online风核心贴图）
+  const [skyCanvas, sCtx] = makeCanvas(256, 512);
+  sCtx.fillStyle = '#050914';
+  sCtx.fillRect(0, 0, 256, 512);
+  const winColors = ['#ffe08a', '#ffb85c', '#82d4ff', '#ffd599', '#e2f1ff'];
+  for (let r = 0; r < 32; r++) {
+    for (let c = 0; c < 12; c++) {
+      const hash = (r * 37 + c * 53 + r * c * 11) % 100;
+      if (hash < 42) {
+        sCtx.fillStyle = winColors[hash % winColors.length];
+        sCtx.fillRect(c * 21 + 4, r * 16 + 4, 13, 8);
+      } else {
+        sCtx.fillStyle = '#0d1528';
+        sCtx.fillRect(c * 21 + 4, r * 16 + 4, 13, 8);
+      }
+    }
+  }
+  const skyscraperNightEmissive = toRepeatTexture(skyCanvas, 1, 1, true);
+
+  // 6. 青石板路面
+  const [roadCanvas, rCtx] = makeCanvas(256, 256);
+  rCtx.fillStyle = '#333b46';
+  rCtx.fillRect(0, 0, 256, 256);
+  for (let r = 0; r < 8; r++) {
+    const y = r * 32;
+    const off = (r % 2) * 24;
+    for (let c = -1; c < 6; c++) {
+      const v = 56 + ((r * 5 + c * 9) % 16);
+      rCtx.fillStyle = `rgb(${v}, ${v + 4}, ${v + 10})`;
+      rCtx.fillRect(c * 48 + off + 2, y + 2, 44, 28);
+    }
+  }
+  const stoneRoadMap = toRepeatTexture(roadCanvas, 2, 16, true);
+
+  return {
+    redBrickMap,
+    redBrickBump,
+    greyTileMap,
+    greyTileBump,
+    graniteMap,
+    facadeDayMap,
+    facadeNightEmissive,
+    skyscraperNightEmissive,
+    stoneRoadMap,
+    dispose: () => {
+      redBrickMap.dispose();
+      redBrickBump.dispose();
+      greyTileMap.dispose();
+      greyTileBump.dispose();
+      graniteMap.dispose();
+      facadeDayMap.dispose();
+      facadeNightEmissive.dispose();
+      skyscraperNightEmissive.dispose();
+      stoneRoadMap.dispose();
+    },
+  };
+}
