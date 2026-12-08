@@ -10,10 +10,12 @@ import { MiniGtaController } from './MiniGtaController';
 import { GameLoopManager, GameSnapshot, HatItem } from './GameLoopManager';
 
 export type CameraMode = 'gta' | 'aerial';
+export type TimeOfDay = 'day' | 'sunset' | 'night';
 
 export interface HudState {
   snapshot: GameSnapshot;
   cameraMode: CameraMode;
+  timeOfDay: TimeOfDay;
   isRiding: boolean;
   nearbyPrompt: string | null;
 }
@@ -42,6 +44,10 @@ export class QuanzhouPreviewScene {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private cameraMode: CameraMode = 'gta';
+  private timeOfDay: TimeOfDay = 'night';
+  private hemiLight!: THREE.HemisphereLight;
+  private sunLight!: THREE.DirectionalLight;
+  private groundMesh!: THREE.Mesh;
   private nearbyPrompt: string | null = null;
   private onHudUpdate?: (hud: HudState) => void;
   private onPanelHotkey?: (panel: 'task' | 'wardrobe') => void;
@@ -109,28 +115,68 @@ export class QuanzhouPreviewScene {
   }
 
   private setupLightsAndGround() {
-    const hemi = new THREE.HemisphereLight(0x4f6db8, 0x1e293b, 0.72);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x4f6db8, 0x1e293b, 0.72);
+    this.scene.add(this.hemiLight);
 
-    const moonLight = new THREE.DirectionalLight(0x9ec5ff, 0.65);
-    moonLight.position.set(80, 140, 60);
-    moonLight.castShadow = true;
-    moonLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight = new THREE.DirectionalLight(0x9ec5ff, 0.65);
+    this.sunLight.position.set(80, 140, 60);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
     const d = 160;
-    moonLight.shadow.camera.left = -d;
-    moonLight.shadow.camera.right = d;
-    moonLight.shadow.camera.top = d;
-    moonLight.shadow.camera.bottom = -d;
-    this.scene.add(moonLight);
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.scene.add(this.sunLight);
 
-    const ground = new THREE.Mesh(
+    this.groundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1800, 1800),
-      new THREE.MeshStandardMaterial({ color: 0x0d1526, roughness: 0.88 })
+      new THREE.MeshStandardMaterial({
+        map: this.textures.grassLawnMap,
+        color: 0x162235,
+        roughness: 0.92,
+      })
     );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.08;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
+    this.groundMesh.rotation.x = -Math.PI / 2;
+    this.groundMesh.position.y = -0.08;
+    this.groundMesh.receiveShadow = true;
+    this.scene.add(this.groundMesh);
+  }
+
+  setTimeOfDay(time: TimeOfDay) {
+    this.timeOfDay = time;
+    this.city.setTimeOfDay(time);
+    const groundMat = this.groundMesh.material as THREE.MeshStandardMaterial;
+
+    if (time === 'day') {
+      this.scene.fog = new THREE.FogExp2(0xdbeafe, 0.00065);
+      this.hemiLight.intensity = 1.05;
+      this.hemiLight.color.setHex(0xe0f2fe);
+      this.sunLight.intensity = 2.1;
+      this.sunLight.color.setHex(0xfff5e4);
+      this.sunLight.position.set(110, 160, 80);
+      groundMat.color.setHex(0x74a36e);
+      this.bloomPass.strength = 0.08;
+    } else if (time === 'sunset') {
+      this.scene.fog = new THREE.FogExp2(0x7c2d12, 0.00095);
+      this.hemiLight.intensity = 0.78;
+      this.hemiLight.color.setHex(0xfdba74);
+      this.sunLight.intensity = 1.9;
+      this.sunLight.color.setHex(0xfb923c);
+      this.sunLight.position.set(-140, 48, 70);
+      groundMat.color.setHex(0x47553b);
+      this.bloomPass.strength = 0.36;
+    } else {
+      this.scene.fog = new THREE.FogExp2(0x070e20, 0.0011);
+      this.hemiLight.intensity = 0.72;
+      this.hemiLight.color.setHex(0x4f6db8);
+      this.sunLight.intensity = 0.65;
+      this.sunLight.color.setHex(0x9ec5ff);
+      this.sunLight.position.set(80, 140, 60);
+      groundMat.color.setHex(0x162235);
+      this.bloomPass.strength = 0.62;
+    }
+    this.emitHud();
   }
 
   private emitHud() {
@@ -139,6 +185,7 @@ export class QuanzhouPreviewScene {
     this.onHudUpdate?.({
       snapshot: snap,
       cameraMode: this.cameraMode,
+      timeOfDay: this.timeOfDay,
       isRiding: this.gtaController.isRidingScooter,
       nearbyPrompt: this.nearbyPrompt,
     });

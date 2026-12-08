@@ -131,6 +131,54 @@ export default function App() {
               </button>
             </div>
 
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+              <button
+                onClick={() => sceneRef.current?.setTimeOfDay('day')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: hud.timeOfDay === 'day' ? '#0284c7' : '#334155',
+                  color: '#fff',
+                }}
+              >
+                白天
+              </button>
+              <button
+                onClick={() => sceneRef.current?.setTimeOfDay('sunset')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: hud.timeOfDay === 'sunset' ? '#ea580c' : '#334155',
+                  color: '#fff',
+                }}
+              >
+                傍晚
+              </button>
+              <button
+                onClick={() => sceneRef.current?.setTimeOfDay('night')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: hud.timeOfDay === 'night' ? '#4338ca' : '#334155',
+                  color: '#fff',
+                }}
+              >
+                夜景
+              </button>
+            </div>
+
             {/* 快捷传送 */}
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
               <button

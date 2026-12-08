@@ -329,6 +329,28 @@ export class MiniGtaController {
       this.group.add(m);
       this.cars.push({ group: m, axis: 'x', dir: c.dir, speed: 14, minPos: -115, maxPos: 115 });
     }
+
+    // 异步替换为 Blender 精雕汽车模型 /models/car.glb
+    void new GLTFLoader().loadAsync('/models/car.glb').then((gltf) => {
+      for (let i = 0; i < this.cars.length; i++) {
+        const clone = gltf.scene.clone(true);
+        const col = ewConfigs[i].color;
+        clone.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = true;
+            if (mesh.name.includes('Car_Paint')) {
+              const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
+              mat.color.setHex(col);
+              mesh.material = mat;
+            }
+          }
+        });
+        const holder = this.cars[i].group;
+        while (holder.children.length > 0) holder.remove(holder.children[0]);
+        holder.add(clone);
+      }
+    }).catch(() => {});
   }
 
   private buildCityNpcs() {

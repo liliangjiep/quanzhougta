@@ -10,6 +10,8 @@ export interface ArchitecturalTextures {
   facadeNightEmissive: THREE.CanvasTexture;
   skyscraperNightEmissive: THREE.CanvasTexture;
   stoneRoadMap: THREE.CanvasTexture;
+  asphaltRoadMap: THREE.CanvasTexture;
+  grassLawnMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -179,6 +181,31 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
   }
   const stoneRoadMap = toRepeatTexture(roadCanvas, 2, 16, true);
 
+  // 7. 城市沥青路面（带细微砂石颗粒）
+  const [asphaltCanvas, aCtx] = makeCanvas(256, 256);
+  aCtx.fillStyle = '#262b34';
+  aCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2400; i++) {
+    const x = (i * 73) % 256;
+    const y = (i * 137) % 256;
+    const v = 32 + ((i * 29) % 26);
+    aCtx.fillStyle = `rgb(${v}, ${v + 3}, ${v + 8})`;
+    aCtx.fillRect(x, y, 2, 2);
+  }
+  const asphaltRoadMap = toRepeatTexture(asphaltCanvas, 12, 2, true);
+
+  // 8. 滨江与街区绿化草坪纹理
+  const [grassCanvas, grCtx] = makeCanvas(256, 256);
+  grCtx.fillStyle = '#2d5a34';
+  grCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i++) {
+    const x = (i * 97) % 256;
+    const y = (i * 53) % 256;
+    grCtx.fillStyle = i % 3 === 0 ? '#3b7343' : i % 3 === 1 ? '#234a29' : '#4a854f';
+    grCtx.fillRect(x, y, 3, 3);
+  }
+  const grassLawnMap = toRepeatTexture(grassCanvas, 24, 24, true);
+
   return {
     redBrickMap,
     redBrickBump,
@@ -189,6 +216,8 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
     facadeNightEmissive,
     skyscraperNightEmissive,
     stoneRoadMap,
+    asphaltRoadMap,
+    grassLawnMap,
     dispose: () => {
       redBrickMap.dispose();
       redBrickBump.dispose();
@@ -199,6 +228,8 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
       facadeNightEmissive.dispose();
       skyscraperNightEmissive.dispose();
       stoneRoadMap.dispose();
+      asphaltRoadMap.dispose();
+      grassLawnMap.dispose();
     },
   };
 }
