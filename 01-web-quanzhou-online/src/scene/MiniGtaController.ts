@@ -693,7 +693,7 @@ export class MiniGtaController {
       this.onImpact?.();
     }
 
-    return [THREE.MathUtils.clamp(x, -142, 112), THREE.MathUtils.clamp(z, -122, 314)];
+    return [THREE.MathUtils.clamp(x, -152, 112), THREE.MathUtils.clamp(z, -132, 314)];
   }
 
   update(dt: number, keys: Set<string>, cameraYaw: number, thirdPersonActive: boolean) {

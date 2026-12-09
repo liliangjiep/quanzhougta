@@ -397,26 +397,26 @@ export class QuanzhouCompactCity {
       color: 0x6b7280,
       roughness: 0.88,
     });
-    // 广场区域 x: -128 ~ -14, z: -114 ~ -14（114m x 100m 宽阔庭院，中轴 x = -71）
-    const plaza = new THREE.Mesh(new THREE.BoxGeometry(114, 0.2, 100), plazaMat);
-    plaza.position.set(-71, 0.1, -64);
+    // 广场区域 x: -138 ~ -14, z: -122 ~ -14（124m x 108m 宽阔庭院，中轴 x = -71）
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(124, 0.2, 108), plazaMat);
+    plaza.position.set(-76, 0.1, -68);
     plaza.receiveShadow = true;
     this.group.add(plaza);
 
-    // 东塔（镇国塔 48m）与西塔（仁寿塔 44m），中心距拉大到 66m
+    // 东塔（镇国塔 48m）与西塔（仁寿塔 44m），中心距拉大到 70m
     const eastPagoda = buildKaiyuanPagoda('镇国塔（东塔）', 48, textures);
-    eastPagoda.group.position.set(-38, 0.2, -66);
+    eastPagoda.group.position.set(-36, 0.2, -68);
     const westPagoda = buildKaiyuanPagoda('仁寿塔（西塔）', 44, textures);
-    westPagoda.group.position.set(-104, 0.2, -66);
+    westPagoda.group.position.set(-106, 0.2, -68);
     this.group.add(eastPagoda.group, westPagoda.group);
     this.emissiveMaterials.push(...eastPagoda.emissiveMats, ...westPagoda.emissiveMats);
     void this.tryReplaceWithGlb('/models/east-pagoda.glb', eastPagoda.group, 48);
     void this.tryReplaceWithGlb('/models/west-pagoda.glb', westPagoda.group, 44);
 
     // 双塔底座碰撞（东塔半径 8.5m，西塔混元精模底座宽 30m 碰撞半径 12.5m）
-    this.colliders.push({ minX: -38 - 8.5, maxX: -38 + 8.5, minZ: -66 - 8.5, maxZ: -66 + 8.5 });
-    this.colliders.push({ minX: -104 - 12.5, maxX: -104 + 12.5, minZ: -66 - 12.5, maxZ: -66 + 12.5 });
-    for (const px of [-38, -104]) {
+    this.colliders.push({ minX: -36 - 8.5, maxX: -36 + 8.5, minZ: -68 - 8.5, maxZ: -68 + 8.5 });
+    this.colliders.push({ minX: -106 - 12.5, maxX: -106 + 12.5, minZ: -68 - 12.5, maxZ: -68 + 12.5 });
+    for (const px of [-36, -106]) {
       const spot = new THREE.PointLight(0xffb347, 65, 85, 1.35);
       spot.position.set(px, 26, -48);
       this.group.add(spot);
@@ -478,15 +478,15 @@ export class QuanzhouCompactCity {
     this.colliders.push({ minX: -67.8, maxX: -59.5, minZ: -20.5, maxZ: -11.5 });
     this.colliders.push({ minX: -89.0, maxX: -53.0, minZ: -105.0, maxZ: -83.0 });
 
-    // 开元寺朱红围墙与灰瓦墙顶（围合 114m x 100m 宽阔庭院）
+    // 开元寺朱红围墙与灰瓦墙顶（围合 124m x 108m 宽阔庭院）
     const wallRedMat = new THREE.MeshStandardMaterial({ color: 0x922b21, roughness: 0.8 });
     const wallCapMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.85 });
     const wallSegments: { x: number; z: number; w: number; d: number }[] = [
-      { x: -101.25, z: -14.6, w: 53.5, d: 0.8 },  // 南墙左段
+      { x: -106.25, z: -14.6, w: 63.5, d: 0.8 },  // 南墙左段
       { x: -40.75, z: -14.6, w: 53.5, d: 0.8 },   // 南墙右段
-      { x: -128.0, z: -64.0, w: 0.8, d: 100.0 },  // 西墙
-      { x: -14.0, z: -64.0, w: 0.8, d: 100.0 },   // 东墙
-      { x: -71.0, z: -114.0, w: 114.8, d: 0.8 },  // 北墙
+      { x: -138.0, z: -68.0, w: 0.8, d: 108.0 },  // 西墙
+      { x: -14.0, z: -68.0, w: 0.8, d: 108.0 },   // 东墙
+      { x: -76.0, z: -122.0, w: 124.8, d: 0.8 },  // 北墙
     ];
     for (const seg of wallSegments) {
       const wMesh = new THREE.Mesh(new THREE.BoxGeometry(seg.w, 3.2, seg.d), wallRedMat);
@@ -951,7 +951,8 @@ export class QuanzhouCompactCity {
     while (placed < count) {
       const rx = (rand() - 0.5) * 1400;
       const rz = (rand() - 0.5) * 1400;
-      if (Math.abs(rx) < 130 && rz > -125 && rz < 110) continue;
+      if (Math.abs(rx) < 160 && rz > -145 && rz < 110) continue;
+      if (rx > -195 && rx < 0 && rz > -185 && rz < 110) continue;
       if (rz >= 98 && rz <= 355) continue;
       if (Math.abs(rx) < 22) continue;
 
