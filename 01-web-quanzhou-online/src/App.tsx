@@ -4,6 +4,7 @@ import {
   OUTFIT_CATALOG,
 } from './scene/GameLoopManager';
 import {
+  AerialPreset,
   HudState,
   QuanzhouPreviewScene,
 } from './scene/QuanzhouPreviewScene';
@@ -201,7 +202,7 @@ export default function App() {
             </div>
 
             {/* 快捷传送 */}
-            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
               <button
                 onClick={() => sceneRef.current?.teleportTo(24, -44)}
                 style={teleBtnStyle}
@@ -226,6 +227,36 @@ export default function App() {
               >
                 跨江大桥
               </button>
+            </div>
+
+            {/* 航拍机位角度选择 */}
+            <div style={{ fontSize: 11, opacity: 0.78, marginBottom: 4 }}>航拍角度：</div>
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+              {(
+                [
+                  ['overview', '全城'],
+                  ['kaiyuan', '东西塔'],
+                  ['weststreet', '西街'],
+                  ['bridge', '晋江大桥'],
+                  ['ferris', '摩天轮'],
+                ] as [AerialPreset, string][]
+              ).map(([key, label]) => {
+                const active = hud.cameraMode === 'aerial' && hud.aerialPreset === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => sceneRef.current?.flyAerialPreset(key)}
+                    style={{
+                      ...teleBtnStyle,
+                      background: active ? '#2563eb' : 'rgba(30, 41, 59, 0.8)',
+                      borderColor: active ? '#60a5fa' : '#475569',
+                      color: '#fff',
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

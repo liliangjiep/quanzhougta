@@ -11,10 +11,12 @@ import { GameLoopManager, GameSnapshot, HatItem } from './GameLoopManager';
 
 export type CameraMode = 'gta' | 'aerial';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
+export type AerialPreset = 'overview' | 'kaiyuan' | 'weststreet' | 'bridge' | 'ferris';
 
 export interface HudState {
   snapshot: GameSnapshot;
   cameraMode: CameraMode;
+  aerialPreset: AerialPreset;
   timeOfDay: TimeOfDay;
   isRiding: boolean;
   nearbyPrompt: string | null;
@@ -44,7 +46,15 @@ export class QuanzhouPreviewScene {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private cameraMode: CameraMode = 'gta';
+  private aerialPreset: AerialPreset = 'overview';
   private timeOfDay: TimeOfDay = 'night';
+  private cameraTween: {
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    progress: number;
+  } | null = null;
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private groundMesh!: THREE.Mesh;
@@ -92,6 +102,9 @@ export class QuanzhouPreviewScene {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
+    this.controls.addEventListener('start', () => {
+      this.cameraTween = null;
+    });
 
     this.setupLightsAndGround();
 
@@ -190,6 +203,7 @@ export class QuanzhouPreviewScene {
     this.onHudUpdate?.({
       snapshot: snap,
       cameraMode: this.cameraMode,
+      aerialPreset: this.aerialPreset,
       timeOfDay: this.timeOfDay,
       isRiding: this.gtaController.isRidingScooter,
       nearbyPrompt: this.nearbyPrompt,
@@ -198,6 +212,7 @@ export class QuanzhouPreviewScene {
 
   setCameraMode(mode: CameraMode) {
     this.cameraMode = mode;
+    this.cameraTween = null;
     if (mode === 'gta') {
       this.controls.minDistance = 4;
       this.controls.maxDistance = 18;
@@ -205,11 +220,33 @@ export class QuanzhouPreviewScene {
       this.controls.target.set(p.x, p.y + 1.6, p.z);
       this.camera.position.set(p.x + 2, p.y + 4.2, p.z - 9);
     } else {
-      this.controls.minDistance = 12;
-      this.controls.maxDistance = 420;
-      this.camera.position.set(-105, 58, 12);
-      this.controls.target.set(12, 16, 130);
+      this.flyAerialPreset(this.aerialPreset);
+      return;
     }
+    this.emitHud();
+  }
+
+  flyAerialPreset(preset: AerialPreset) {
+    this.cameraMode = 'aerial';
+    this.aerialPreset = preset;
+    this.controls.minDistance = 12;
+    this.controls.maxDistance = 420;
+
+    const presets: Record<AerialPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
+      overview: { pos: [-125, 72, 20], target: [10, 16, 150] },
+      kaiyuan: { pos: [-22, 42, 16], target: [-55, 16, -58] },
+      weststreet: { pos: [14, 24, -18], target: [58, 6, -50] },
+      bridge: { pos: [85, 38, 128], target: [-8, 22, 220] },
+      ferris: { pos: [45, 42, 265], target: [115, 28, 365] },
+    };
+    const p = presets[preset];
+    this.cameraTween = {
+      fromPos: this.camera.position.clone(),
+      toPos: new THREE.Vector3(...p.pos),
+      fromTarget: this.controls.target.clone(),
+      toTarget: new THREE.Vector3(...p.target),
+      progress: 0,
+    };
     this.emitHud();
   }
 
@@ -362,6 +399,16 @@ export class QuanzhouPreviewScene {
     this.rafId = requestAnimationFrame(this.animate);
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.elapsed += dt;
+
+    if (this.cameraTween && this.cameraMode === 'aerial') {
+      this.cameraTween.progress = Math.min(1, this.cameraTween.progress + dt * 1.6);
+      const t = 1 - Math.pow(1 - this.cameraTween.progress, 3);
+      this.camera.position.lerpVectors(this.cameraTween.fromPos, this.cameraTween.toPos, t);
+      this.controls.target.lerpVectors(this.cameraTween.fromTarget, this.cameraTween.toTarget, t);
+      if (this.cameraTween.progress >= 1) {
+        this.cameraTween = null;
+      }
+    }
 
     const camDir = new THREE.Vector3();
     this.camera.getWorldDirection(camDir);
