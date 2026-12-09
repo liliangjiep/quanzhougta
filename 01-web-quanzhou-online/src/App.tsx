@@ -103,7 +103,7 @@ export default function App() {
             </div>
             <div style={{ fontSize: 12, opacity: 0.85, marginBottom: 8 }}>
               已完成外卖：{snap.completedCount} 单 ｜ 烧香祈福：{snap.incenseCount} 次 ｜{' '}
-              {hud.isRiding ? '骑小电驴中' : '步行中'}
+              {hud.isDrivingTank ? '驾驶坦克中' : hud.isRiding ? '骑小电驴中' : '步行中'}
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -150,6 +150,20 @@ export default function App() {
                 }}
               >
                 {hud.cameraMode === 'gta' ? '全景航拍 (V)' : '回像素人 (V)'}
+              </button>
+              <button
+                onClick={() => sceneRef.current?.summonTank()}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 7,
+                  border: 'none',
+                  background: hud.isDrivingTank ? '#dc2626' : '#4d7c0f',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                {hud.isDrivingTank ? '下坦克 (F)' : '召唤坦克'}
               </button>
             </div>
 

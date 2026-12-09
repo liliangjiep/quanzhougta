@@ -47,6 +47,9 @@ export class MiniGtaController {
   private scooterGroup = new THREE.Group();
   public isRidingScooter = false;
 
+  private playerTankGroup = new THREE.Group();
+  public isDrivingTank = false;
+
   private colliders: ColliderBox[] = [];
   private onImpact?: () => void;
   private velocityY = 0;
@@ -62,16 +65,18 @@ export class MiniGtaController {
     this.group.name = 'CompactMiniGta';
     this.buildPixelPlayer();
     this.buildScooter();
+    this.buildPlayerTank();
     this.buildLaneCars();
     this.buildCityNpcs();
 
     // 主角初始站在钟楼北侧、西街口广场，一眼看到钟楼、东西塔与西街灯笼
     this.playerGroup.position.set(12, 0.16, -10);
     this.playerGroup.rotation.y = Math.PI;
-    this.group.add(this.playerGroup, this.scooterGroup);
+    this.group.add(this.playerGroup, this.scooterGroup, this.playerTankGroup);
 
     void this.tryLoadExternalPlayer();
     void this.tryLoadExternalModel('/models/scooter.glb', this.scooterGroup, 1.45);
+    void this.tryLoadPlayerTankModel();
   }
 
   private async tryLoadExternalPlayer() {
@@ -446,7 +451,80 @@ export class MiniGtaController {
     }
   }
 
-  toggleScooter(): boolean {
+  private buildPlayerTank() {
+    this.playerTankGroup.visible = false;
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3f4d36, roughness: 0.7, metalness: 0.3 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.85, 3.8), bodyMat);
+    hull.position.y = 0.65;
+    hull.castShadow = true;
+    const turret = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.6, 1.7), bodyMat);
+    turret.position.set(0, 1.35, -0.15);
+    turret.castShadow = true;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 2.3, 10), darkMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 1.38, 1.5);
+    barrel.castShadow = true;
+    this.playerTankGroup.add(hull, turret, barrel);
+  }
+
+  private async tryLoadPlayerTankModel() {
+    try {
+      const gltf = await new GLTFLoader().loadAsync('/models/tank.glb');
+      const tank = gltf.scene;
+      tank.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+      });
+      while (this.playerTankGroup.children.length > 0) {
+        this.playerTankGroup.remove(this.playerTankGroup.children[0]);
+      }
+      this.playerTankGroup.add(tank);
+    } catch {
+      // 保留简易占位坦克模型
+    }
+  }
+
+  /**
+   * 一键召唤坦克到玩家当前位置并直接上车驾驶（若已在驾驶则下车）
+   */
+  summonAndDriveTank(): boolean {
+    if (this.isDrivingTank) {
+      return this.toggleVehicle();
+    }
+    if (this.isRidingScooter) {
+      this.isRidingScooter = false;
+      this.scooterGroup.position.copy(this.playerGroup.position);
+      this.scooterGroup.rotation.y = this.playerYaw;
+    }
+    const floorY = this.getFloorHeight(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z
+    );
+    this.playerTankGroup.position.set(
+      this.playerGroup.position.x,
+      floorY,
+      this.playerGroup.position.z
+    );
+    this.playerTankGroup.rotation.y = this.playerYaw;
+    this.playerTankGroup.visible = true;
+    this.isDrivingTank = true;
+    this.playerGroup.visible = false;
+    return true;
+  }
+
+  toggleVehicle(): boolean {
+    if (this.isDrivingTank) {
+      this.isDrivingTank = false;
+      this.playerTankGroup.position.set(
+        this.playerGroup.position.x,
+        this.getFloorHeight(this.playerGroup.position.x, this.playerGroup.position.z),
+        this.playerGroup.position.z
+      );
+      this.playerTankGroup.rotation.y = this.playerYaw;
+      this.playerGroup.visible = true;
+      this.playerGroup.position.x += 2.2;
+      return false;
+    }
     if (this.isRidingScooter) {
       this.isRidingScooter = false;
       this.scooterGroup.position.copy(this.playerGroup.position);
@@ -454,12 +532,26 @@ export class MiniGtaController {
       this.playerGroup.position.x += 1.0;
       return false;
     }
+    if (this.playerTankGroup.visible) {
+      const tankDist = this.playerGroup.position.distanceTo(this.playerTankGroup.position);
+      if (tankDist < 5.5) {
+        this.isDrivingTank = true;
+        this.playerGroup.visible = false;
+        this.playerGroup.position.copy(this.playerTankGroup.position);
+        this.playerYaw = this.playerTankGroup.rotation.y;
+        return true;
+      }
+    }
     const dist = this.playerGroup.position.distanceTo(this.scooterGroup.position);
     if (dist < 4.5) {
       this.isRidingScooter = true;
       return true;
     }
     return false;
+  }
+
+  toggleScooter(): boolean {
+    return this.toggleVehicle();
   }
 
   /**
@@ -482,7 +574,7 @@ export class MiniGtaController {
   }
 
   private resolveCollisions(nx: number, nz: number): [number, number] {
-    const r = this.isRidingScooter ? 0.68 : 0.44;
+    const r = this.isDrivingTank ? 1.45 : this.isRidingScooter ? 0.68 : 0.44;
     let x = nx;
     let z = nz;
     let collided = false;
@@ -529,7 +621,8 @@ export class MiniGtaController {
 
       const isMoving = moveX !== 0 || moveZ !== 0;
       const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      const speed = this.isRidingScooter ? 22 : isSprint ? 12 : 6.5;
+      const inVehicle = this.isDrivingTank || this.isRidingScooter;
+      const speed = this.isDrivingTank ? 16 : this.isRidingScooter ? 22 : isSprint ? 12 : 6.5;
 
       if (isMoving) {
         const inputAngle = Math.atan2(moveX, moveZ);
@@ -542,12 +635,12 @@ export class MiniGtaController {
         this.playerGroup.position.x = rx;
         this.playerGroup.position.z = rz;
 
-        this.walkPhase += dt * (this.isRidingScooter ? 0 : isSprint ? 13 : 9);
+        this.walkPhase += dt * (inVehicle ? 0 : isSprint ? 13 : 9);
       } else {
         this.walkPhase = 0;
       }
 
-      if (keys.has('Space') && this.isGrounded && !this.isRidingScooter) {
+      if (keys.has('Space') && this.isGrounded && !inVehicle) {
         this.velocityY = 7.2;
         this.isGrounded = false;
       }
@@ -567,7 +660,7 @@ export class MiniGtaController {
       if (this.playerMixer) {
         this.playerMixer.update(dt);
         if (this.playerRunAction && this.playerIdleAction && this.playerRunAction !== this.playerIdleAction) {
-          if (isMoving && !this.isRidingScooter) {
+          if (isMoving && !inVehicle) {
             if (!this.playerRunAction.isRunning()) {
               this.playerIdleAction.fadeOut(0.15);
               this.playerRunAction.reset().fadeIn(0.15).play();
@@ -578,14 +671,22 @@ export class MiniGtaController {
           }
         }
       } else {
-        const swing = this.isRidingScooter ? 0 : Math.sin(this.walkPhase) * 0.6;
+        const swing = inVehicle ? 0 : Math.sin(this.walkPhase) * 0.6;
         this.playerLeftArm.rotation.x = swing;
         this.playerRightArm.rotation.x = -swing;
         this.playerLeftLeg.rotation.x = -swing;
         this.playerRightLeg.rotation.x = swing;
       }
 
-      if (this.isRidingScooter) {
+      if (this.isDrivingTank) {
+        this.playerTankGroup.position.set(
+          this.playerGroup.position.x,
+          floorY,
+          this.playerGroup.position.z
+        );
+        this.playerTankGroup.rotation.y = this.playerYaw;
+        this.playerGroup.position.y = floorY + 0.9;
+      } else if (this.isRidingScooter) {
         this.scooterGroup.position.set(
           this.playerGroup.position.x,
           floorY,

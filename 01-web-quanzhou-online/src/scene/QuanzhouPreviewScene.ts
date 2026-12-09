@@ -19,6 +19,7 @@ export interface HudState {
   aerialPreset: AerialPreset;
   timeOfDay: TimeOfDay;
   isRiding: boolean;
+  isDrivingTank: boolean;
   nearbyPrompt: string | null;
 }
 
@@ -206,6 +207,7 @@ export class QuanzhouPreviewScene {
       aerialPreset: this.aerialPreset,
       timeOfDay: this.timeOfDay,
       isRiding: this.gtaController.isRidingScooter,
+      isDrivingTank: this.gtaController.isDrivingTank,
       nearbyPrompt: this.nearbyPrompt,
     });
   }
@@ -223,6 +225,14 @@ export class QuanzhouPreviewScene {
       this.flyAerialPreset(this.aerialPreset);
       return;
     }
+    this.emitHud();
+  }
+
+  summonTank() {
+    if (this.cameraMode !== 'gta') {
+      this.setCameraMode('gta');
+    }
+    this.gtaController.summonAndDriveTank();
     this.emitHud();
   }
 
@@ -374,7 +384,7 @@ export class QuanzhouPreviewScene {
       this.keys.clear();
       this.setCameraMode(this.cameraMode === 'gta' ? 'aerial' : 'gta');
     } else if (e.code === 'KeyF') {
-      this.gtaController.toggleScooter();
+      this.gtaController.toggleVehicle();
       this.emitHud();
     } else if (e.code === 'KeyE') {
       this.handleInteract();
