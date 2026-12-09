@@ -50,6 +50,10 @@ export class MiniGtaController {
   private playerTankGroup = new THREE.Group();
   public isDrivingTank = false;
 
+  private playerWarshipGroup = new THREE.Group();
+  private warshipSpawned = false;
+  public isDrivingWarship = false;
+
   private colliders: ColliderBox[] = [];
   private onImpact?: () => void;
   private velocityY = 0;
@@ -66,17 +70,19 @@ export class MiniGtaController {
     this.buildPixelPlayer();
     this.buildScooter();
     this.buildPlayerTank();
+    this.buildPlayerWarship();
     this.buildLaneCars();
     this.buildCityNpcs();
 
     // 主角初始站在钟楼北侧、西街口广场，一眼看到钟楼、东西塔与西街灯笼
     this.playerGroup.position.set(12, 0.16, -10);
     this.playerGroup.rotation.y = Math.PI;
-    this.group.add(this.playerGroup, this.scooterGroup, this.playerTankGroup);
+    this.group.add(this.playerGroup, this.scooterGroup, this.playerTankGroup, this.playerWarshipGroup);
 
     void this.tryLoadExternalPlayer();
     void this.tryLoadExternalModel('/models/scooter.glb', this.scooterGroup, 1.45);
     void this.tryLoadPlayerTankModel();
+    void this.tryLoadPlayerWarshipModel();
   }
 
   private async tryLoadExternalPlayer() {
@@ -484,10 +490,82 @@ export class MiniGtaController {
     }
   }
 
+  private buildPlayerWarship() {
+    this.playerWarshipGroup.visible = false;
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.6, metalness: 0.35 });
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(52, 4.5, 11), hullMat);
+    hull.position.y = 2.2;
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(14, 7, 8), deckMat);
+    bridge.position.set(2, 7.5, 0);
+    this.playerWarshipGroup.add(hull, bridge);
+  }
+
+  private async tryLoadPlayerWarshipModel() {
+    try {
+      const gltf = await new GLTFLoader().loadAsync('/models/warship.glb');
+      const ship = gltf.scene;
+      ship.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+      });
+      while (this.playerWarshipGroup.children.length > 0) {
+        this.playerWarshipGroup.remove(this.playerWarshipGroup.children[0]);
+      }
+      this.playerWarshipGroup.add(ship);
+    } catch {
+      // 保留简易占位军舰
+    }
+  }
+
+  /**
+   * 一键开军舰：将玩家切换至晋江水面并驾驶驱逐舰（再点则回到晋江大桥）
+   */
+  summonAndDriveWarship(): boolean {
+    if (this.isDrivingWarship) {
+      return this.toggleVehicle();
+    }
+    if (this.isDrivingTank) {
+      this.isDrivingTank = false;
+      this.playerTankGroup.position.set(
+        this.playerGroup.position.x,
+        this.getFloorHeight(this.playerGroup.position.x, this.playerGroup.position.z),
+        this.playerGroup.position.z
+      );
+      this.playerTankGroup.rotation.y = this.playerYaw;
+    }
+    if (this.isRidingScooter) {
+      this.isRidingScooter = false;
+      this.scooterGroup.position.copy(this.playerGroup.position);
+      this.scooterGroup.rotation.y = this.playerYaw;
+    }
+
+    if (!this.warshipSpawned) {
+      this.playerWarshipGroup.position.set(-28, -0.35, 215);
+      this.playerYaw = Math.PI / 2;
+      this.playerWarshipGroup.rotation.y = this.playerYaw - Math.PI / 2;
+      this.warshipSpawned = true;
+    } else {
+      this.playerYaw = this.playerWarshipGroup.rotation.y + Math.PI / 2;
+    }
+
+    this.playerWarshipGroup.visible = true;
+    this.isDrivingWarship = true;
+    this.playerGroup.visible = false;
+    this.playerGroup.position.set(
+      this.playerWarshipGroup.position.x,
+      4.0,
+      this.playerWarshipGroup.position.z
+    );
+    return true;
+  }
+
   /**
    * 一键召唤坦克到玩家当前位置并直接上车驾驶（若已在驾驶则下车）
    */
   summonAndDriveTank(): boolean {
+    if (this.isDrivingWarship) {
+      this.toggleVehicle();
+    }
     if (this.isDrivingTank) {
       return this.toggleVehicle();
     }
@@ -513,6 +591,14 @@ export class MiniGtaController {
   }
 
   toggleVehicle(): boolean {
+    if (this.isDrivingWarship) {
+      this.isDrivingWarship = false;
+      this.playerGroup.visible = true;
+      this.playerGroup.position.set(0, 6.5, 210);
+      this.velocityY = 0;
+      this.isGrounded = true;
+      return false;
+    }
     if (this.isDrivingTank) {
       this.isDrivingTank = false;
       this.playerTankGroup.position.set(
@@ -607,7 +693,7 @@ export class MiniGtaController {
       this.onImpact?.();
     }
 
-    return [THREE.MathUtils.clamp(x, -112, 112), THREE.MathUtils.clamp(z, -104, 314)];
+    return [THREE.MathUtils.clamp(x, -142, 112), THREE.MathUtils.clamp(z, -122, 314)];
   }
 
   update(dt: number, keys: Set<string>, cameraYaw: number, thirdPersonActive: boolean) {
@@ -620,7 +706,32 @@ export class MiniGtaController {
       if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
 
       const isMoving = moveX !== 0 || moveZ !== 0;
-      const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+      if (this.isDrivingWarship) {
+        if (isMoving) {
+          const inputAngle = Math.atan2(moveX, moveZ);
+          this.playerYaw = cameraYaw + inputAngle;
+          const shipSpeed = 18;
+          const nx = THREE.MathUtils.clamp(
+            this.playerWarshipGroup.position.x + Math.sin(this.playerYaw) * shipSpeed * dt,
+            -220,
+            220
+          );
+          const nz = THREE.MathUtils.clamp(
+            this.playerWarshipGroup.position.z + Math.cos(this.playerYaw) * shipSpeed * dt,
+            122,
+            326
+          );
+          this.playerWarshipGroup.position.set(nx, -0.35, nz);
+          this.playerWarshipGroup.rotation.y = this.playerYaw - Math.PI / 2;
+        }
+        this.playerGroup.position.set(
+          this.playerWarshipGroup.position.x,
+          4.0,
+          this.playerWarshipGroup.position.z
+        );
+      } else {
+        const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
       const inVehicle = this.isDrivingTank || this.isRidingScooter;
       const speed = this.isDrivingTank ? 16 : this.isRidingScooter ? 22 : isSprint ? 12 : 6.5;
 
@@ -694,6 +805,7 @@ export class MiniGtaController {
         );
         this.scooterGroup.rotation.y = this.playerYaw;
         this.playerGroup.position.y = floorY + 0.42;
+      }
       }
     }
 

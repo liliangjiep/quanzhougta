@@ -61,7 +61,7 @@ const DELIVERY_POOL: Omit<DeliveryOrder, 'stability'>[] = [
     id: 'ord_kaiyuan',
     title: '四果汤 + 润饼菜（双份）',
     targetName: '开元寺广场入口',
-    targetPos: { x: -55, y: 0.2, z: -18 },
+    targetPos: { x: -71, y: 0.2, z: -18 },
     reward: 45,
     timeLeft: 75,
   },

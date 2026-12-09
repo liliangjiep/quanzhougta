@@ -397,31 +397,32 @@ export class QuanzhouCompactCity {
       color: 0x6b7280,
       roughness: 0.88,
     });
-    // 广场区域 x: -96 ~ -14, z: -96 ~ -14
-    const plaza = new THREE.Mesh(new THREE.BoxGeometry(82, 0.2, 82), plazaMat);
-    plaza.position.set(-55, 0.1, -55);
+    // 广场区域 x: -128 ~ -14, z: -114 ~ -14（114m x 100m 宽阔庭院，中轴 x = -71）
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(114, 0.2, 100), plazaMat);
+    plaza.position.set(-71, 0.1, -64);
     plaza.receiveShadow = true;
     this.group.add(plaza);
 
-    // 东塔（镇国塔 48m）与西塔（仁寿塔 44m）
+    // 东塔（镇国塔 48m）与西塔（仁寿塔 44m），中心距拉大到 66m
     const eastPagoda = buildKaiyuanPagoda('镇国塔（东塔）', 48, textures);
-    eastPagoda.group.position.set(-36, 0.2, -62);
+    eastPagoda.group.position.set(-38, 0.2, -66);
     const westPagoda = buildKaiyuanPagoda('仁寿塔（西塔）', 44, textures);
-    westPagoda.group.position.set(-74, 0.2, -62);
+    westPagoda.group.position.set(-104, 0.2, -66);
     this.group.add(eastPagoda.group, westPagoda.group);
     this.emissiveMaterials.push(...eastPagoda.emissiveMats, ...westPagoda.emissiveMats);
     void this.tryReplaceWithGlb('/models/east-pagoda.glb', eastPagoda.group, 48);
     void this.tryReplaceWithGlb('/models/west-pagoda.glb', westPagoda.group, 44);
 
-    // 双塔底座碰撞
-    for (const px of [-36, -74]) {
-      this.colliders.push({ minX: px - 8.5, maxX: px + 8.5, minZ: -70.5, maxZ: -53.5 });
-      const spot = new THREE.PointLight(0xffb347, 55, 75, 1.4);
-      spot.position.set(px, 24, -48);
+    // 双塔底座碰撞（东塔半径 8.5m，西塔混元精模底座宽 30m 碰撞半径 12.5m）
+    this.colliders.push({ minX: -38 - 8.5, maxX: -38 + 8.5, minZ: -66 - 8.5, maxZ: -66 + 8.5 });
+    this.colliders.push({ minX: -104 - 12.5, maxX: -104 + 12.5, minZ: -66 - 12.5, maxZ: -66 + 12.5 });
+    for (const px of [-38, -104]) {
+      const spot = new THREE.PointLight(0xffb347, 65, 85, 1.35);
+      spot.position.set(px, 26, -48);
       this.group.add(spot);
     }
 
-    // 烧香祈福香炉（x = -55, z = -34）
+    // 烧香祈福香炉（x = -71, z = -34）
     const bronzeMat = new THREE.MeshStandardMaterial({
       color: 0x78350f,
       metalness: 0.65,
@@ -442,15 +443,15 @@ export class QuanzhouCompactCity {
     const cCoal = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.15, 16), glowCoalMat);
     cCoal.position.y = 2.3;
     censer.add(cBase, cPot, cCoal);
-    censer.position.set(-55, 0.2, -34);
+    censer.position.set(-71, 0.2, -34);
     this.group.add(censer);
-    this.colliders.push({ minX: -57, maxX: -53, minZ: -36, maxZ: -32 });
+    this.colliders.push({ minX: -73, maxX: -69, minZ: -36, maxZ: -32 });
 
-    // 开元寺山门（z = -16, 正面朝南，中间门洞畅通可进）与大雄宝殿（z = -82）
+    // 开元寺山门（x = -71, z = -16）与大雄宝殿（x = -71, z = -94）
     const templeLoader = new GLTFLoader();
     void templeLoader.loadAsync('/models/kaiyuan-gate.glb').then((gltf) => {
       const gate = gltf.scene;
-      gate.position.set(-55, 0.2, -16);
+      gate.position.set(-71, 0.2, -16);
       gate.traverse((c) => {
         if ((c as THREE.Mesh).isMesh) {
           c.castShadow = true;
@@ -462,7 +463,7 @@ export class QuanzhouCompactCity {
 
     void templeLoader.loadAsync('/models/kaiyuan-hall.glb').then((gltf) => {
       const hall = gltf.scene;
-      hall.position.set(-55, 0.2, -82);
+      hall.position.set(-71, 0.2, -94);
       hall.traverse((c) => {
         if ((c as THREE.Mesh).isMesh) {
           c.castShadow = true;
@@ -472,20 +473,20 @@ export class QuanzhouCompactCity {
       this.group.add(hall);
     }).catch(() => {});
 
-    // 山门左右实墙与大雄宝殿碰撞体（山门中门洞 x: -58..-52 留空可走）
-    this.colliders.push({ minX: -66.5, maxX: -58.2, minZ: -20.5, maxZ: -11.5 });
-    this.colliders.push({ minX: -51.8, maxX: -43.5, minZ: -20.5, maxZ: -11.5 });
-    this.colliders.push({ minX: -73.0, maxX: -37.0, minZ: -93.0, maxZ: -71.0 });
+    // 山门左右实墙与大雄宝殿碰撞体（山门中门洞 x: -74..-68 留空可走）
+    this.colliders.push({ minX: -82.5, maxX: -74.2, minZ: -20.5, maxZ: -11.5 });
+    this.colliders.push({ minX: -67.8, maxX: -59.5, minZ: -20.5, maxZ: -11.5 });
+    this.colliders.push({ minX: -89.0, maxX: -53.0, minZ: -105.0, maxZ: -83.0 });
 
-    // 开元寺朱红围墙与灰瓦墙顶（围合 82m x 82m 庭院）
+    // 开元寺朱红围墙与灰瓦墙顶（围合 114m x 100m 宽阔庭院）
     const wallRedMat = new THREE.MeshStandardMaterial({ color: 0x922b21, roughness: 0.8 });
     const wallCapMat = new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.85 });
     const wallSegments: { x: number; z: number; w: number; d: number }[] = [
-      { x: -81.0, z: -14.6, w: 30.0, d: 0.8 },  // 南墙左段
-      { x: -29.0, z: -14.6, w: 30.0, d: 0.8 },  // 南墙右段
-      { x: -95.6, z: -55.0, w: 0.8, d: 81.6 },  // 西墙
-      { x: -14.4, z: -55.0, w: 0.8, d: 81.6 },  // 东墙
-      { x: -55.0, z: -95.6, w: 82.0, d: 0.8 },  // 北墙
+      { x: -101.25, z: -14.6, w: 53.5, d: 0.8 },  // 南墙左段
+      { x: -40.75, z: -14.6, w: 53.5, d: 0.8 },   // 南墙右段
+      { x: -128.0, z: -64.0, w: 0.8, d: 100.0 },  // 西墙
+      { x: -14.0, z: -64.0, w: 0.8, d: 100.0 },   // 东墙
+      { x: -71.0, z: -114.0, w: 114.8, d: 0.8 },  // 北墙
     ];
     for (const seg of wallSegments) {
       const wMesh = new THREE.Mesh(new THREE.BoxGeometry(seg.w, 3.2, seg.d), wallRedMat);
@@ -506,7 +507,7 @@ export class QuanzhouCompactCity {
     this.interactables.push({
       id: 'kaiyuan_incense',
       label: '开元寺祈福香炉',
-      x: -55,
+      x: -71,
       z: -30,
       radius: 4.5,
       kind: 'incense',
@@ -514,7 +515,7 @@ export class QuanzhouCompactCity {
     this.interactables.push({
       id: 'kaiyuan_gate',
       label: '开元寺山门口',
-      x: -55,
+      x: -71,
       z: -11.5,
       radius: 5.5,
       kind: 'delivery',
@@ -684,17 +685,82 @@ export class QuanzhouCompactCity {
       }
     }).catch(() => {});
 
-    // 南岸加载「泉州之眼」巨型摩天轮与 4 栋滨江 CBD 地标写字楼
+    // 南岸加载「泉州之眼」巨型摩天轮（含霓虹灯环与夜景自发光）与 4 栋滨江 CBD 地标写字楼
     const riversideLoader = new GLTFLoader();
     void riversideLoader.loadAsync('/models/ferris-wheel.glb').then((gltf) => {
       const wheel = gltf.scene;
       wheel.position.set(115, 0, 365);
       wheel.rotation.y = -0.35;
       wheel.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (mesh.isMesh && mesh.material) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const m of mats) {
+            const std = m as THREE.MeshStandardMaterial;
+            if (std && 'emissive' in std) {
+              if (std.map) std.emissiveMap = std.map;
+              std.emissive = new THREE.Color(0xffffff);
+              std.emissiveIntensity = 0.45;
+              this.emissiveMaterials.push(std);
+            }
+          }
+        }
         if (c.name === 'Wheel_Rotor') {
           this.wheelRotor = c;
         }
       });
+
+      // 为摩天轮添加双环彩色霓虹灯带与 24 颗发光灯珠
+      const lightRingGroup = new THREE.Group();
+      lightRingGroup.position.set(0, 35.2, 0);
+      const outerNeonMat = new THREE.MeshStandardMaterial({
+        color: 0xff4ecd,
+        emissive: 0xff4ecd,
+        emissiveIntensity: 2.2,
+      });
+      const innerNeonMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 2.0,
+      });
+      this.emissiveMaterials.push(outerNeonMat, innerNeonMat);
+
+      for (const zOff of [-2.4, 2.4]) {
+        const outerRing = new THREE.Mesh(new THREE.TorusGeometry(26.4, 0.36, 8, 64), outerNeonMat);
+        outerRing.position.z = zOff;
+        const innerRing = new THREE.Mesh(new THREE.TorusGeometry(20.5, 0.25, 8, 48), innerNeonMat);
+        innerRing.position.z = zOff * 0.85;
+        lightRingGroup.add(outerRing, innerRing);
+      }
+
+      const bulbColors = [0xff4ecd, 0x38bdf8, 0xfbbf24, 0x34d399];
+      const bulbMats = bulbColors.map((col) => {
+        const mat = new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 2.6,
+        });
+        this.emissiveMaterials.push(mat);
+        return mat;
+      });
+      const bulbGeo = new THREE.SphereGeometry(0.42, 8, 8);
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2;
+        const bulb = new THREE.Mesh(bulbGeo, bulbMats[i % bulbMats.length]);
+        bulb.position.set(Math.cos(ang) * 26.4, Math.sin(ang) * 26.4, 0);
+        lightRingGroup.add(bulb);
+      }
+
+      const hubGlow = new THREE.PointLight(0xff7ce5, 160, 140, 1.2);
+      hubGlow.position.set(0, 0, 8);
+      const hubGlowBack = new THREE.PointLight(0x38bdf8, 120, 140, 1.2);
+      hubGlowBack.position.set(0, 0, -8);
+      lightRingGroup.add(hubGlow, hubGlowBack);
+
+      wheel.add(lightRingGroup);
+      if (!this.wheelRotor) {
+        this.wheelRotor = lightRingGroup;
+      }
       this.group.add(wheel);
     }).catch(() => {});
 

@@ -20,6 +20,7 @@ export interface HudState {
   timeOfDay: TimeOfDay;
   isRiding: boolean;
   isDrivingTank: boolean;
+  isDrivingWarship: boolean;
   nearbyPrompt: string | null;
 }
 
@@ -208,6 +209,7 @@ export class QuanzhouPreviewScene {
       timeOfDay: this.timeOfDay,
       isRiding: this.gtaController.isRidingScooter,
       isDrivingTank: this.gtaController.isDrivingTank,
+      isDrivingWarship: this.gtaController.isDrivingWarship,
       nearbyPrompt: this.nearbyPrompt,
     });
   }
@@ -216,11 +218,16 @@ export class QuanzhouPreviewScene {
     this.cameraMode = mode;
     this.cameraTween = null;
     if (mode === 'gta') {
-      this.controls.minDistance = 4;
-      this.controls.maxDistance = 18;
+      const onShip = this.gtaController.isDrivingWarship;
+      this.controls.minDistance = onShip ? 24 : 4;
+      this.controls.maxDistance = onShip ? 90 : 18;
       const p = this.gtaController.playerGroup.position;
       this.controls.target.set(p.x, p.y + 1.6, p.z);
-      this.camera.position.set(p.x + 2, p.y + 4.2, p.z - 9);
+      if (onShip) {
+        this.camera.position.set(p.x - 42, 22, p.z + 36);
+      } else {
+        this.camera.position.set(p.x + 2, p.y + 4.2, p.z - 9);
+      }
     } else {
       this.flyAerialPreset(this.aerialPreset);
       return;
@@ -233,6 +240,28 @@ export class QuanzhouPreviewScene {
       this.setCameraMode('gta');
     }
     this.gtaController.summonAndDriveTank();
+    this.controls.minDistance = 4;
+    this.controls.maxDistance = 18;
+    this.emitHud();
+  }
+
+  summonWarship() {
+    const driving = this.gtaController.summonAndDriveWarship();
+    if (this.cameraMode !== 'gta') {
+      this.cameraMode = 'gta';
+      this.cameraTween = null;
+    }
+    const p = this.gtaController.playerGroup.position;
+    this.controls.target.set(p.x, p.y + 1.6, p.z);
+    if (driving) {
+      this.controls.minDistance = 24;
+      this.controls.maxDistance = 90;
+      this.camera.position.set(p.x - 42, 22, p.z + 36);
+    } else {
+      this.controls.minDistance = 4;
+      this.controls.maxDistance = 18;
+      this.camera.position.set(p.x + 2, p.y + 4.2, p.z - 9);
+    }
     this.emitHud();
   }
 
@@ -244,7 +273,7 @@ export class QuanzhouPreviewScene {
 
     const presets: Record<AerialPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
       overview: { pos: [-125, 72, 20], target: [10, 16, 150] },
-      kaiyuan: { pos: [-22, 42, 16], target: [-55, 16, -58] },
+      kaiyuan: { pos: [-26, 52, 24], target: [-71, 16, -66] },
       weststreet: { pos: [14, 24, -18], target: [58, 6, -50] },
       bridge: { pos: [85, 38, 128], target: [-8, 22, 220] },
       ferris: { pos: [45, 42, 265], target: [115, 28, 365] },
@@ -384,7 +413,15 @@ export class QuanzhouPreviewScene {
       this.keys.clear();
       this.setCameraMode(this.cameraMode === 'gta' ? 'aerial' : 'gta');
     } else if (e.code === 'KeyF') {
+      const wasShip = this.gtaController.isDrivingWarship;
       this.gtaController.toggleVehicle();
+      if (wasShip && !this.gtaController.isDrivingWarship) {
+        this.controls.minDistance = 4;
+        this.controls.maxDistance = 18;
+        const p = this.gtaController.playerGroup.position;
+        this.controls.target.set(p.x, p.y + 1.6, p.z);
+        this.camera.position.set(p.x + 2, p.y + 4.2, p.z - 9);
+      }
       this.emitHud();
     } else if (e.code === 'KeyE') {
       this.handleInteract();

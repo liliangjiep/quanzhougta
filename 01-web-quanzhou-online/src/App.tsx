@@ -103,7 +103,13 @@ export default function App() {
             </div>
             <div style={{ fontSize: 12, opacity: 0.85, marginBottom: 8 }}>
               已完成外卖：{snap.completedCount} 单 ｜ 烧香祈福：{snap.incenseCount} 次 ｜{' '}
-              {hud.isDrivingTank ? '驾驶坦克中' : hud.isRiding ? '骑小电驴中' : '步行中'}
+              {hud.isDrivingWarship
+                ? '驾驶军舰中'
+                : hud.isDrivingTank
+                  ? '驾驶坦克中'
+                  : hud.isRiding
+                    ? '骑小电驴中'
+                    : '步行中'}
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -165,6 +171,20 @@ export default function App() {
               >
                 {hud.isDrivingTank ? '下坦克 (F)' : '召唤坦克'}
               </button>
+              <button
+                onClick={() => sceneRef.current?.summonWarship()}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 7,
+                  border: 'none',
+                  background: hud.isDrivingWarship ? '#dc2626' : '#0369a1',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                {hud.isDrivingWarship ? '下军舰 (F)' : '开军舰'}
+              </button>
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -224,7 +244,7 @@ export default function App() {
                 西街面线糊摊
               </button>
               <button
-                onClick={() => sceneRef.current?.teleportTo(-55, -28)}
+                onClick={() => sceneRef.current?.teleportTo(-71, -28)}
                 style={teleBtnStyle}
               >
                 开元寺东西塔
