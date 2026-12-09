@@ -37,23 +37,27 @@ quanzhou-world/
 
 ## 核心特性（Web 3D 端）
 
-- **泉州地标精雕资产**：已内置开元寺东塔（镇国塔）、西塔（仁寿塔）、泉州钟楼、西街闽南骑楼、晋江跨江大桥、路灯、榕树、外卖小电驴与汽车等 `.glb` 模型。
+- **泉州地标精雕资产**：已内置开元寺东西塔（镇国塔、仁寿塔）与山门/大殿、泉州钟楼、西街闽南骑楼、晋江跨江大桥、摩天轮、CBD 大楼、路灯、榕树、小电驴、汽车、主战坦克与军舰/游船等 `.glb` 模型。
 - **昼夜氛围与水面倒影**：支持一键切换「白天 / 傍晚 / 夜景」，配合渐层星空夜穹与晋江实时镜面水面倒影。
 - **轻量互动玩法**：
-  - 步行与小电驴骑行漫游，支持「第一人称/第三人称漫游」与「全景航拍」切换
+  - 步行、骑小电驴与一键召唤驾驶主战坦克，支持「第三人称漫游」与「5 机位全景航拍」平滑切换（全城 / 东西塔 / 西街 / 晋江大桥 / 摩天轮）
   - 西街面线糊外卖任务、开元寺烧香祈福、闽南币奖励与换装衣柜
   - 江边音乐喷泉、放烟花、放孔明灯与隐藏 UI 纯享拍照模式
   - 四个地标快捷传送（西街面线糊摊、开元寺东西塔、江边音乐喷泉、跨江大桥）
-- **零代码模型替换**：在 `01-web-quanzhou-online/public/models/` 放入对应命名 `.glb` 文件即可自动覆盖内置资产，详见 [ASSETS_GUIDE.md](01-web-quanzhou-online/ASSETS_GUIDE.md)。
+- **零代码模型替换与 AI 建模**：在 `01-web-quanzhou-online/public/models/` 放入对应命名 `.glb` 文件即可自动覆盖内置资产，也可配合 AI + Blender 脚本批量生成新建筑，详见 [ASSETS_GUIDE.md](01-web-quanzhou-online/ASSETS_GUIDE.md)。
 
 ---
 
 ## 快速开始
 
 ### 环境要求
-- Node.js >= 18
-- npm >= 9
-- （可选）Blender 5.3.0（仅运行建模/运镜脚本时需要）
+- **Node.js >= 18**、**npm >= 9**（运行与打包前端 Web 3D 工程必需）
+- **Git**（拉取仓库与提交 PR）
+- **（可选）Blender 5.3.0**（仅自行运行或调试 `scripts/build-*.py` 建模脚本时需要）
+
+### 协作者技能要求（按分工）
+- **扩展玩法 / UI / 场景交互**：具备 `React + TypeScript + Three.js` 基础，核心代码位于 `01-web-quanzhou-online/src/App.tsx`、`src/scene/QuanzhouPreviewScene.ts`、`src/scene/QuanzhouCompactCity.ts`、`src/scene/MiniGtaController.ts`。
+- **补充建筑 / 载具 / 道具模型**：会使用 **Blender** 手工建模并导出 `.glb`，或使用 **AI（Codex / Claude / ChatGPT 等）+ Python (`bpy`)** 编写程序化建模脚本（见 [ASSETS_GUIDE.md](01-web-quanzhou-online/ASSETS_GUIDE.md)）。
 
 ### 启动 Web 3D 场景
 
@@ -69,11 +73,23 @@ npm run dev
 
 | 按键 | 功能 |
 | :--- | :--- |
+| `W A S D` / 方向键 | 移动角色 / 驾驶小电驴或坦克（`Shift` 加速，`Space` 步行跳跃） |
+| `F` | 上 / 下附近的小电驴或坦克 |
+| `E` | 与附近摊位 / 香炉 / NPC 交互 |
 | `Z` | 打开 / 关闭外卖任务面板 |
 | `C` | 打开 / 关闭换装衣柜面板 |
 | `V` | 切换第三人称漫游 / 全景航拍视角 |
 | `G` | 燃放烟花 |
 | `L` | 放飞孔明灯 |
+
+### 辅助脚本说明（`01-web-quanzhou-online/scripts/`）
+
+- `build-*.py`：Blender Python（`bpy`）程序化建模脚本，可通过无界面命令生成 `.glb` 到 `public/models/`，例如：
+  ```powershell
+  blender -b -P 01-web-quanzhou-online/scripts/build-bell-tower.py
+  ```
+- `fetch-quanzhou-osm.mjs`：从 OpenStreetMap 拉取泉州西街街道轮廓数据到 `public/data/`。
+- `toapi-generate-assets.mjs`：调用 ToAPIs 生成街景招牌/骑楼立面贴图（需先设置环境变量 `TOAPIS_API_KEY`，切勿硬编码）。
 
 ### 构建生产版本
 
@@ -86,7 +102,7 @@ npm run build
 
 ## 参与贡献
 
-欢迎通过 Issue 或 Pull Request 参与建设，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+仓库采用 **Fork + Pull Request 审核合入**机制：任何人均可自由 `git clone` / `git pull` 拉取代码，外部补充请先 Fork 本仓库后提交 PR 至 `dev`（测试集成）或 `main`（需维护者审核通过后合并），具体规范请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 开源协议
 
