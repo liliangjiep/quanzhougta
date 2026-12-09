@@ -100,6 +100,20 @@ npm run build
 
 ---
 
+## 改成你自己的城市（二次开发路线）
+
+本项目也可直接作为**任何城市的 Web 3D 开放世界底座**，你可以 Fork 后按自己的节奏慢慢打磨替换：
+
+1. **先保留底层框架**：步行/跳跃/小电驴/坦克驾驶（`MiniGtaController.ts`）、昼夜与水面倒影（`QuanzhouPreviewScene.ts`）、航拍与拍照 UI（`App.tsx`）都已现成，不用重写。
+2. **用自己的城市替换核心元素**（建议从「一条主街 + 2~3 个地标 + 一座桥/水系」开始逐步迭代）：
+   - 替换 `01-web-quanzhou-online/public/models/*.glb`（可用 Blender 手工建，或让 AI 写 `scripts/build-*.py` 批量生成并先出渲染图验收）；
+   - 修改 `QuanzhouCompactCity.ts` 中的地标摆放与 `colliders` 碰撞盒；
+   - 修改 `App.tsx`、`QuanzhouPreviewScene.ts`（传送坐标 `teleportTo` 与航拍机位 `flyAerialPreset`）和 `GameLoopManager.ts` 中的城市名称、美食外卖与打卡任务文案。
+
+从**建模 → 渲染预览 → 放进网页 → 让 AI 重复这套步骤**的完整操作与可直接复制的 AI 提示词模板，请看：[ASSETS_GUIDE.md](01-web-quanzhou-online/ASSETS_GUIDE.md)。
+
+---
+
 ## 参与贡献
 
 仓库采用 **Fork + Pull Request 审核合入**机制：任何人均可自由 `git clone` / `git pull` 拉取代码，外部补充请先 Fork 本仓库后提交 PR 至 `dev`（测试集成）或 `main`（需维护者审核通过后合并），具体规范请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。

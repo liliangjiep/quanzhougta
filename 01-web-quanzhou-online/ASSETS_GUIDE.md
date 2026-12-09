@@ -75,3 +75,51 @@
 - 在 Blender 中调整完模型后，务必全选按 `Ctrl + A -> Apply Rotation & Scale` 应用旋转与缩放；
 - 如果导入网页后朝向差 90°/180°，在 Blender 中全选按 `R Z 90`（或 `180`）旋转并再次 `Ctrl + A -> Apply Rotation` 后重新导出。
 - 导出时控制单模型贴图与体积大小，避免影响浏览器首屏加载速度。
+
+---
+
+## 四、改成你自己的城市：从建模、渲染到放进网页的完整迭代闭环
+
+如果你想把这套工程改成**自己的城市风格**（例如柳州、长沙、成都、厦门等），并一点点长期打磨，建议严格按以下 **4 步闭环**推进，不要一上来铺整座城，而是“**一条街、一栋楼、一座桥**”逐步替换：
+
+### 1. 拆解目标城市（确定先换什么）
+- **第一批（最小可玩骨架）**：1 条代表性商业街/骑楼街 + 2 个城市地标塔/楼 + 1 座跨江大桥或水系广场。
+- **第二批（特色交通与氛围）**：特色载具（电驴/巴士/游船）、夜间灯牌/灯光秀、专属城市美食或打卡任务文案。
+
+### 2. Blender 建模 + 先渲染预览图自检（关键：别盲目直接导进网页）
+参考 `scripts/build-bell-tower.py` 的做法，**同一个建模脚本里同时做「建模 + 渲染预览图 + 导出 `.glb`」**：
+1. 在脚本里写 `render_preview("xxx_preview.png")`，摆好太阳光和机位，调用 `bpy.ops.render.render(write_still=True)` 输出一张 PNG 预览图；
+2. 运行命令：
+   ```powershell
+   blender -b -P 01-web-quanzhou-online/scripts/build-<模型名>.py
+   ```
+3. 先打开生成的 PNG 看效果：**结构比例对不对、屋檐/窗框/栏杆有没有穿帮、夜晚发光材质够不够亮**；
+4. 不满意就继续让 AI 改这个 `.py` 脚本重新跑渲染，直到预览图满意为止。
+
+### 3. 放进网页场景并配好碰撞与城市信息
+- **情况 A（原地替换泉州既有地标）**：直接覆盖 `01-web-quanzhou-online/public/models/` 对应文件名（如 `bell-tower.glb`、`bridge.glb`、`west-qilou.glb`），`tryReplaceWithGlb` 或加载器会自动替换，**无需改代码**。
+- **情况 B（新增地标或重排街道）**：
+  1. 在 `01-web-quanzhou-online/src/scene/QuanzhouCompactCity.ts` 中用 `new GLTFLoader().loadAsync('/models/<模型名>.glb')` 加载并设置 `position` / `rotation` / `scale`；
+  2. 为新建筑添加防穿墙碰撞盒：`this.colliders.push({ minX, maxX, minZ, maxZ })`；
+  3. 如果是跨江/高架坡道，同步在 `MiniGtaController.ts` 的 `getFloorHeight(x, z)` 补充高度函数，确保人物和车辆能走上去。
+- **情况 C（改城市名称、传送与任务）**：
+  - `src/App.tsx`：修改左上角城市标题、快捷传送按钮文字、航拍按钮名称；
+  - `src/scene/QuanzhouPreviewScene.ts`：修改 `teleportTo` 坐标和 `flyAerialPreset` 航拍机位；
+  - `src/scene/GameLoopManager.ts`：把外卖/打卡点名称、奖励名称改成你城市的内容。
+
+### 4. 浏览器实景验证与慢迭代
+1. 执行 `npm run dev` 打开 `http://localhost:5173`；
+2. 依次切换 **白天 / 傍晚 / 夜景** 与 **全景航拍**，检查：模型是否贴地不悬空、门面朝向是否面向街道、路人与车辆是否会穿墙、水面倒影和帧率是否流畅；
+3. 发现局部瑕疵后回到第 2 步微调脚本重导，每次改完跑一次 `npm run build` 确保无报错。
+
+### 5. 一键让 AI 重复以上全套步骤的提示词模板
+把下面整段复制给 AI（Codex / Claude / Antigravity 等），只需替换 `【】` 里的内容，AI 就会按本项目同款流水线帮你做完「建模 → 渲染图自检 → 放进网页 → 编译验证」：
+
+> 我想把这个项目逐步改造成【目标城市名称】风格。现在请先帮我制作并接入第【1】个地标：【地标名称，例如：广州塔 / 长沙岳麓书院 / 解放碑】。
+>
+> 请严格按以下流程执行：
+> 1. 先阅读 `01-web-quanzhou-online/scripts/build-bell-tower.py`、`01-web-quanzhou-online/src/scene/QuanzhouCompactCity.ts` 与 `01-web-quanzhou-online/ASSETS_GUIDE.md` 了解现有规范；
+> 2. 编写 Blender Python 脚本 `01-web-quanzhou-online/scripts/build-<模型名>.py`，按 1 单位 = 1 米、底部贴地、材质使用 `Principled BSDF`（含夜景发光）建模，同时内置 `render_preview()` 渲染预览图，并导出 `.glb` 到 `01-web-quanzhou-online/public/models/<模型名>.glb`；
+> 3. 运行 `blender -b -P 01-web-quanzhou-online/scripts/build-<模型名>.py` 生成预览图与 `.glb`，检查预览图确认造型、比例、发光无穿帮；
+> 4. 将模型接入 `QuanzhouCompactCity.ts`（并配置 `colliders.push` 防穿墙），必要时在 `QuanzhouPreviewScene.ts` 与 `App.tsx` 同步新增传送点或航拍机位；
+> 5. 在 `01-web-quanzhou-online` 执行 `npm run build` 验证编译通过，汇报改动点与测试结果。
