@@ -17,6 +17,7 @@ export default function App() {
   const [initError, setInitError] = useState<string | null>(null);
   const [openPanel, setOpenPanel] = useState<'none' | 'task' | 'wardrobe'>('none');
   const [hideUi, setHideUi] = useState(false);
+  const [hudCollapsed, setHudCollapsed] = useState(false);
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -80,218 +81,172 @@ export default function App() {
 
       {!hideUi && snap && (
         <>
-          {/* 左上角玩家信息与传送 */}
+          {/* 左上角玩家信息与传送（紧凑可折叠） */}
           <div
             style={{
               position: 'absolute',
-              top: 14,
-              left: 14,
-              padding: '12px 14px',
-              borderRadius: 12,
-              background: 'rgba(9, 15, 32, 0.84)',
+              top: 10,
+              left: 10,
+              padding: hudCollapsed ? '6px 10px' : '8px 10px',
+              borderRadius: 10,
+              background: 'rgba(9, 15, 32, 0.82)',
               color: '#f8fafc',
               backdropFilter: 'blur(10px)',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
-              fontSize: 13,
-              lineHeight: 1.6,
-              width: 310,
+              boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
+              fontSize: 11,
+              lineHeight: 1.45,
+              width: hudCollapsed ? 'auto' : 244,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: 15, fontWeight: 700 }}>泉州 Online · 刺桐城</span>
-              <span style={{ color: '#fbbf24', fontWeight: 700 }}>{snap.coins} 闽南币</span>
-            </div>
-            <div style={{ fontSize: 12, opacity: 0.85, marginBottom: 8 }}>
-              已完成外卖：{snap.completedCount} 单 ｜ 烧香祈福：{snap.incenseCount} 次 ｜{' '}
-              {hud.isDrivingWarship
-                ? '驾驶军舰中'
-                : hud.isDrivingTank
-                  ? '驾驶坦克中'
-                  : hud.isRiding
-                    ? '骑小电驴中'
-                    : '步行中'}
-            </div>
-
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: hudCollapsed ? 0 : 4 }}>
+              <span style={{ fontSize: 13, fontWeight: 700 }}>刺桐城</span>
+              <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: 11 }}>
+                {snap.coins} 币
+                {hudCollapsed && (
+                  <span style={{ color: '#cbd5e1', fontWeight: 400 }}>
+                    {' · '}
+                    {hud.isDrivingWarship
+                      ? '开军舰'
+                      : hud.isDrivingTank
+                        ? '开坦克'
+                        : hud.isRiding
+                          ? '电驴'
+                          : '步行'}
+                  </span>
+                )}
+              </span>
               <button
-                onClick={() => setOpenPanel(openPanel === 'task' ? 'none' : 'task')}
+                onClick={() => setHudCollapsed((v) => !v)}
                 style={{
-                  padding: '5px 10px',
-                  borderRadius: 7,
-                  border: 'none',
-                  background: '#ea580c',
-                  color: '#fff',
+                  padding: '2px 6px',
+                  borderRadius: 5,
+                  border: '1px solid #475569',
+                  background: 'rgba(30, 41, 59, 0.9)',
+                  color: '#cbd5e1',
                   cursor: 'pointer',
-                  fontWeight: 600,
+                  fontSize: 10,
                 }}
               >
-                外卖任务 (Z)
-              </button>
-              <button
-                onClick={() => setOpenPanel(openPanel === 'wardrobe' ? 'none' : 'wardrobe')}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: 7,
-                  border: 'none',
-                  background: '#db2777',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                换装衣柜 (C)
-              </button>
-              <button
-                onClick={() =>
-                  sceneRef.current?.setCameraMode(hud.cameraMode === 'gta' ? 'aerial' : 'gta')
-                }
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: 7,
-                  border: 'none',
-                  background: '#2563eb',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                {hud.cameraMode === 'gta' ? '全景航拍 (V)' : '回像素人 (V)'}
-              </button>
-              <button
-                onClick={() => sceneRef.current?.summonTank()}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: 7,
-                  border: 'none',
-                  background: hud.isDrivingTank ? '#dc2626' : '#4d7c0f',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                {hud.isDrivingTank ? '下坦克 (F)' : '召唤坦克'}
-              </button>
-              <button
-                onClick={() => sceneRef.current?.summonWarship()}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: 7,
-                  border: 'none',
-                  background: hud.isDrivingWarship ? '#dc2626' : '#0369a1',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                {hud.isDrivingWarship ? '下军舰 (F)' : '开军舰'}
+                {hudCollapsed ? '展开' : '收起'}
               </button>
             </div>
 
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-              <button
-                onClick={() => sceneRef.current?.setTimeOfDay('day')}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 6,
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  background: hud.timeOfDay === 'day' ? '#0284c7' : '#334155',
-                  color: '#fff',
-                }}
-              >
-                白天
-              </button>
-              <button
-                onClick={() => sceneRef.current?.setTimeOfDay('sunset')}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 6,
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  background: hud.timeOfDay === 'sunset' ? '#ea580c' : '#334155',
-                  color: '#fff',
-                }}
-              >
-                傍晚
-              </button>
-              <button
-                onClick={() => sceneRef.current?.setTimeOfDay('night')}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: 6,
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  background: hud.timeOfDay === 'night' ? '#4338ca' : '#334155',
-                  color: '#fff',
-                }}
-              >
-                夜景
-              </button>
-            </div>
+            {!hudCollapsed && (
+              <>
+                <div style={{ fontSize: 10, opacity: 0.82, marginBottom: 5 }}>
+                  外卖 {snap.completedCount} ｜ 祈福 {snap.incenseCount} ｜{' '}
+                  {hud.isDrivingWarship
+                    ? '驾驶军舰中'
+                    : hud.isDrivingTank
+                      ? '驾驶坦克中'
+                      : hud.isRiding
+                        ? '骑小电驴中'
+                        : '步行中'}
+                </div>
 
-            {/* 快捷传送 */}
-            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
-              <button
-                onClick={() => sceneRef.current?.teleportTo(24, -44)}
-                style={teleBtnStyle}
-              >
-                西街面线糊摊
-              </button>
-              <button
-                onClick={() => sceneRef.current?.teleportTo(-71, -28)}
-                style={teleBtnStyle}
-              >
-                开元寺东西塔
-              </button>
-              <button
-                onClick={() => sceneRef.current?.teleportTo(58, 96)}
-                style={teleBtnStyle}
-              >
-                江边音乐喷泉
-              </button>
-              <button
-                onClick={() => sceneRef.current?.teleportTo(0, 180)}
-                style={teleBtnStyle}
-              >
-                跨江大桥
-              </button>
-            </div>
-
-            {/* 航拍机位角度选择 */}
-            <div style={{ fontSize: 11, opacity: 0.78, marginBottom: 4 }}>航拍角度：</div>
-            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-              {(
-                [
-                  ['overview', '全城'],
-                  ['kaiyuan', '东西塔'],
-                  ['weststreet', '西街'],
-                  ['bridge', '晋江大桥'],
-                  ['ferris', '摩天轮'],
-                ] as [AerialPreset, string][]
-              ).map(([key, label]) => {
-                const active = hud.cameraMode === 'aerial' && hud.aerialPreset === key;
-                return (
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
                   <button
-                    key={key}
-                    onClick={() => sceneRef.current?.flyAerialPreset(key)}
-                    style={{
-                      ...teleBtnStyle,
-                      background: active ? '#2563eb' : 'rgba(30, 41, 59, 0.8)',
-                      borderColor: active ? '#60a5fa' : '#475569',
-                      color: '#fff',
-                    }}
+                    onClick={() => setOpenPanel(openPanel === 'task' ? 'none' : 'task')}
+                    style={compactBtnStyle('#ea580c')}
                   >
-                    {label}
+                    外卖(Z)
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    onClick={() => setOpenPanel(openPanel === 'wardrobe' ? 'none' : 'wardrobe')}
+                    style={compactBtnStyle('#db2777')}
+                  >
+                    衣柜(C)
+                  </button>
+                  <button
+                    onClick={() =>
+                      sceneRef.current?.setCameraMode(hud.cameraMode === 'gta' ? 'aerial' : 'gta')
+                    }
+                    style={compactBtnStyle('#2563eb')}
+                  >
+                    {hud.cameraMode === 'gta' ? '航拍(V)' : '人物(V)'}
+                  </button>
+                  <button
+                    onClick={() => sceneRef.current?.summonTank()}
+                    style={compactBtnStyle(hud.isDrivingTank ? '#dc2626' : '#4d7c0f')}
+                  >
+                    {hud.isDrivingTank ? '下坦克' : '开坦克'}
+                  </button>
+                  <button
+                    onClick={() => sceneRef.current?.summonWarship()}
+                    style={compactBtnStyle(hud.isDrivingWarship ? '#dc2626' : '#0369a1')}
+                  >
+                    {hud.isDrivingWarship ? '下军舰' : '开军舰'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
+                  <button
+                    onClick={() => sceneRef.current?.setTimeOfDay('day')}
+                    style={compactBtnStyle(hud.timeOfDay === 'day' ? '#0284c7' : '#334155')}
+                  >
+                    白天
+                  </button>
+                  <button
+                    onClick={() => sceneRef.current?.setTimeOfDay('sunset')}
+                    style={compactBtnStyle(hud.timeOfDay === 'sunset' ? '#ea580c' : '#334155')}
+                  >
+                    傍晚
+                  </button>
+                  <button
+                    onClick={() => sceneRef.current?.setTimeOfDay('night')}
+                    style={compactBtnStyle(hud.timeOfDay === 'night' ? '#4338ca' : '#334155')}
+                  >
+                    夜景
+                  </button>
+                </div>
+
+                {/* 快捷传送 */}
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
+                  <button onClick={() => sceneRef.current?.teleportTo(24, -44)} style={teleBtnStyle}>
+                    西街
+                  </button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-71, -28)} style={teleBtnStyle}>
+                    东西塔
+                  </button>
+                  <button onClick={() => sceneRef.current?.teleportTo(58, 96)} style={teleBtnStyle}>
+                    音乐喷泉
+                  </button>
+                  <button onClick={() => sceneRef.current?.teleportTo(0, 180)} style={teleBtnStyle}>
+                    跨江大桥
+                  </button>
+                </div>
+
+                {/* 航拍机位角度选择 */}
+                <div style={{ fontSize: 10, opacity: 0.72, marginBottom: 3 }}>航拍视角：</div>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {(
+                    [
+                      ['overview', '全城'],
+                      ['kaiyuan', '东西塔'],
+                      ['weststreet', '西街'],
+                      ['bridge', '晋江大桥'],
+                      ['ferris', '摩天轮'],
+                    ] as [AerialPreset, string][]
+                  ).map(([key, label]) => {
+                    const active = hud.cameraMode === 'aerial' && hud.aerialPreset === key;
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => sceneRef.current?.flyAerialPreset(key)}
+                        style={{
+                          ...teleBtnStyle,
+                          background: active ? '#2563eb' : 'rgba(30, 41, 59, 0.8)',
+                          borderColor: active ? '#60a5fa' : '#475569',
+                          color: '#fff',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           {/* 右下角拍照与互动按钮（避免窄屏与左上角面板重叠） */}
@@ -518,14 +473,25 @@ export default function App() {
 }
 
 const teleBtnStyle: React.CSSProperties = {
-  padding: '4px 8px',
-  borderRadius: 6,
+  padding: '2px 6px',
+  borderRadius: 5,
   border: '1px solid #475569',
   background: 'rgba(30, 41, 59, 0.8)',
   color: '#e2e8f0',
   cursor: 'pointer',
-  fontSize: 11,
+  fontSize: 10,
 };
+
+const compactBtnStyle = (bg: string): React.CSSProperties => ({
+  padding: '3px 7px',
+  borderRadius: 5,
+  border: 'none',
+  background: bg,
+  color: '#fff',
+  cursor: 'pointer',
+  fontWeight: 600,
+  fontSize: 11,
+});
 
 const actionBtnStyle = (bg: string): React.CSSProperties => ({
   padding: '6px 12px',
