@@ -894,7 +894,7 @@ export class QuanzhouCompactCity {
 
     this.interactables.push({
       id: 'fountain_plaza',
-      label: '晋江音乐喷泉观景台',
+      label: '音乐喷泉观景台',
       x: 58,
       z: 98,
       radius: 6,
@@ -1008,7 +1008,7 @@ export class QuanzhouCompactCity {
     ctx.shadowBlur = 12;
     ctx.font = 'bold 30px "Microsoft YaHei", sans-serif';
     ctx.fillStyle = '#bae6fd';
-    ctx.fillText('开元寺 · 西街 · 钟楼 · 晋江音乐喷泉', 512, 168);
+    ctx.fillText('开元寺 · 西街 · 钟楼 · 音乐喷泉', 512, 168);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;

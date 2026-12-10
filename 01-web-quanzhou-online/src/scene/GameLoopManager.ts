@@ -68,7 +68,7 @@ const DELIVERY_POOL: Omit<DeliveryOrder, 'stability'>[] = [
   {
     id: 'ord_fountain',
     title: '冰镇石花膏（夜游情侣单）',
-    targetName: '晋江音乐喷泉观景台',
+    targetName: '音乐喷泉观景台',
     targetPos: { x: 58, y: 0.1, z: 98 },
     reward: 50,
     timeLeft: 80,
