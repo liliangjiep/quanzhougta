@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   HAT_CATALOG,
+  LANDMARK_STAMPS,
   OUTFIT_CATALOG,
 } from './scene/GameLoopManager';
 import {
@@ -8,6 +9,10 @@ import {
   HudState,
   QuanzhouPreviewScene,
 } from './scene/QuanzhouPreviewScene';
+import { MiniMapRadar } from './components/MiniMapRadar';
+import { CharacterCreatorModal } from './components/CharacterCreatorModal';
+
+type PanelKind = 'none' | 'task' | 'wardrobe' | 'stamps' | 'garage' | 'creator';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -15,9 +20,21 @@ export default function App() {
 
   const [hud, setHud] = useState<HudState | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
-  const [openPanel, setOpenPanel] = useState<'none' | 'task' | 'wardrobe'>('none');
+  const [openPanel, setOpenPanel] = useState<PanelKind>('none');
   const [hideUi, setHideUi] = useState(false);
-  const [hudCollapsed, setHudCollapsed] = useState(false);
+  // 默认折叠为清爽单行顶栏，避免大块黑面板遮挡天际线（点「全城菜单」或按 Tab 展开完整面板）
+  const [hudCollapsed, setHudCollapsed] = useState(true);
+
+  useEffect(() => {
+    const onTab = (e: KeyboardEvent) => {
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        setHudCollapsed((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onTab);
+    return () => window.removeEventListener('keydown', onTab);
+  }, []);
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -39,40 +56,59 @@ export default function App() {
   }, []);
 
   const snap = hud?.snapshot;
+  const showFirstCreator = Boolean(snap && !snap.profile.created);
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden' }}>
       <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+
       {initError && (
-        <pre
+        <div
           style={{
             position: 'absolute',
-            inset: 20,
-            padding: 16,
-            background: '#1e1b4b',
-            color: '#fca5a5',
-            overflow: 'auto',
-            zIndex: 99,
+            inset: 24,
+            background: 'rgba(127, 29, 29, 0.94)',
+            color: '#fecaca',
+            padding: 20,
+            borderRadius: 12,
+            fontFamily: 'monospace',
+            fontSize: 13,
+            whiteSpace: 'pre-wrap',
+            zIndex: 100,
           }}
         >
-          {initError}
-        </pre>
+          {`WebGL 场景初始化报错：\n${initError}`}
+        </div>
       )}
 
-      {/* 拍照纯享模式恢复按钮 */}
+      {snap && (showFirstCreator || openPanel === 'creator') && (
+        <CharacterCreatorModal
+          initialProfile={snap.profile}
+          initialHat={snap.currentHat}
+          isFirstTime={showFirstCreator}
+          onClose={() => setOpenPanel('none')}
+          onConfirm={(profile, hat) => {
+            sceneRef.current?.applyProfile(profile);
+            sceneRef.current?.selectHat(hat);
+            setOpenPanel('none');
+          }}
+        />
+      )}
+
       {hideUi && (
         <button
           onClick={() => setHideUi(false)}
           style={{
             position: 'absolute',
-            top: 16,
-            right: 16,
+            top: 14,
+            right: 14,
             padding: '6px 12px',
             borderRadius: 8,
-            border: 'none',
-            background: 'rgba(15, 23, 42, 0.7)',
-            color: '#fff',
+            border: '1px solid #475569',
+            background: 'rgba(15, 23, 42, 0.8)',
+            color: '#f8fafc',
             cursor: 'pointer',
+            zIndex: 30,
           }}
         >
           显示界面
@@ -81,143 +117,140 @@ export default function App() {
 
       {!hideUi && snap && (
         <>
-          {/* 左上角玩家信息与传送（紧凑可折叠） */}
+          {/* 左上角清爽沉浸顶栏（默认精简一行不挡高楼天际线，点击或按 Tab 展开完整传送与玩法抽屉） */}
           <div
             style={{
               position: 'absolute',
               top: 10,
               left: 10,
-              padding: hudCollapsed ? '6px 10px' : '8px 10px',
+              padding: hudCollapsed ? '6px 11px' : '10px 12px',
               borderRadius: 10,
-              background: 'rgba(9, 15, 32, 0.82)',
+              background: 'rgba(10, 18, 28, 0.78)',
+              border: '1px solid rgba(148, 163, 184, 0.24)',
               color: '#f8fafc',
               backdropFilter: 'blur(10px)',
-              boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
+              boxShadow: '0 6px 20px rgba(0,0,0,0.36)',
               fontSize: 11,
               lineHeight: 1.45,
-              width: hudCollapsed ? 'auto' : 244,
+              width: hudCollapsed ? 'auto' : 272,
+              zIndex: 15,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: hudCollapsed ? 0 : 4 }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>刺桐城</span>
-              <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: 11 }}>
-                {snap.coins} 币
-                {hudCollapsed && (
-                  <span style={{ color: '#cbd5e1', fontWeight: 400 }}>
-                    {' · '}
-                    {hud.isDrivingWarship
-                      ? '开军舰'
-                      : hud.isDrivingTank
-                        ? '开坦克'
-                        : hud.isRiding
-                          ? '电驴'
-                          : '步行'}
-                  </span>
-                )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: hudCollapsed ? 0 : 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 700 }}>
+                {snap.profile.name} <span style={{ color: '#38bdf8', fontSize: 10 }}>Lv.{snap.level}</span>
               </span>
+              <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: 11 }}>{snap.coins}币</span>
+              <span style={{ color: '#99f6e4', fontSize: 11 }}>📍 {hud.locationLabel}</span>
+              {hudCollapsed && (
+                <>
+                  <button
+                    onClick={() => sceneRef.current?.enterCbdDriveShowcase()}
+                    style={compactBtnStyle('#ea580c')}
+                  >
+                    🏎️东海CBD
+                  </button>
+                  <button
+                    onClick={() => sceneRef.current?.setTimeOfDay(hud.timeOfDay === 'sunset' ? 'day' : hud.timeOfDay === 'day' ? 'night' : 'sunset')}
+                    style={compactBtnStyle('#334155')}
+                  >
+                    {hud.timeOfDay === 'day' ? '☀️白天' : hud.timeOfDay === 'sunset' ? '🌇晚霞' : '🌙夜景'}
+                  </button>
+                  <button
+                    onClick={() => setOpenPanel(openPanel === 'garage' ? 'none' : 'garage')}
+                    style={compactBtnStyle('#0284c7')}
+                  >
+                    车库
+                  </button>
+                </>
+              )}
               <button
                 onClick={() => setHudCollapsed((v) => !v)}
                 style={{
-                  padding: '2px 6px',
-                  borderRadius: 5,
-                  border: '1px solid #475569',
-                  background: 'rgba(30, 41, 59, 0.9)',
-                  color: '#cbd5e1',
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(148,163,184,0.4)',
+                  background: 'rgba(30, 41, 59, 0.88)',
+                  color: '#e2e8f0',
                   cursor: 'pointer',
                   fontSize: 10,
+                  marginLeft: 'auto',
                 }}
               >
-                {hudCollapsed ? '展开' : '收起'}
+                {hudCollapsed ? '全城菜单(Tab) ▾' : '收起 ▴'}
               </button>
             </div>
 
             {!hudCollapsed && (
               <>
+                <div style={{ fontSize: 10, color: '#7dd3fc', marginBottom: 4 }}>
+                  📍 {hud.locationLabel} ｜ {hud.speedKmh} km/h
+                </div>
                 <div style={{ fontSize: 10, opacity: 0.82, marginBottom: 5 }}>
-                  外卖 {snap.completedCount} ｜ 祈福 {snap.incenseCount} ｜{' '}
-                  {hud.isDrivingWarship
-                    ? '驾驶军舰中'
-                    : hud.isDrivingTank
-                      ? '驾驶坦克中'
-                      : hud.isRiding
-                        ? '骑小电驴中'
-                        : '步行中'}
+                  印章 {snap.unlockedLandmarks.length}/{LANDMARK_STAMPS.length} ｜ 外卖 {snap.completedCount} ｜ 祈福 {snap.incenseCount}
                 </div>
 
+                {/* 核心玩法按钮 */}
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
-                  <button
-                    onClick={() => setOpenPanel(openPanel === 'task' ? 'none' : 'task')}
-                    style={compactBtnStyle('#ea580c')}
-                  >
+                  <button onClick={() => setOpenPanel(openPanel === 'garage' ? 'none' : 'garage')} style={compactBtnStyle('#0284c7')}>
+                    车库
+                  </button>
+                  <button onClick={() => setOpenPanel(openPanel === 'stamps' ? 'none' : 'stamps')} style={compactBtnStyle('#7c3aed')}>
+                    打卡/休闲
+                  </button>
+                  <button onClick={() => setOpenPanel(openPanel === 'task' ? 'none' : 'task')} style={compactBtnStyle('#ea580c')}>
                     外卖(Z)
                   </button>
-                  <button
-                    onClick={() => setOpenPanel(openPanel === 'wardrobe' ? 'none' : 'wardrobe')}
-                    style={compactBtnStyle('#db2777')}
-                  >
+                  <button onClick={() => setOpenPanel(openPanel === 'wardrobe' ? 'none' : 'wardrobe')} style={compactBtnStyle('#db2777')}>
                     衣柜(C)
                   </button>
                   <button
-                    onClick={() =>
-                      sceneRef.current?.setCameraMode(hud.cameraMode === 'gta' ? 'aerial' : 'gta')
-                    }
+                    onClick={() => sceneRef.current?.setCameraMode(hud.cameraMode === 'gta' ? 'aerial' : 'gta')}
                     style={compactBtnStyle('#2563eb')}
                   >
                     {hud.cameraMode === 'gta' ? '航拍(V)' : '人物(V)'}
                   </button>
-                  <button
-                    onClick={() => sceneRef.current?.summonTank()}
-                    style={compactBtnStyle(hud.isDrivingTank ? '#dc2626' : '#4d7c0f')}
-                  >
-                    {hud.isDrivingTank ? '下坦克' : '开坦克'}
-                  </button>
-                  <button
-                    onClick={() => sceneRef.current?.summonWarship()}
-                    style={compactBtnStyle(hud.isDrivingWarship ? '#dc2626' : '#0369a1')}
-                  >
-                    {hud.isDrivingWarship ? '下军舰' : '开军舰'}
-                  </button>
                 </div>
 
+                {/* 昼夜切换 */}
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
-                  <button
-                    onClick={() => sceneRef.current?.setTimeOfDay('day')}
-                    style={compactBtnStyle(hud.timeOfDay === 'day' ? '#0284c7' : '#334155')}
-                  >
+                  <button onClick={() => sceneRef.current?.setTimeOfDay('day')} style={compactBtnStyle(hud.timeOfDay === 'day' ? '#0284c7' : '#334155')}>
                     白天
                   </button>
-                  <button
-                    onClick={() => sceneRef.current?.setTimeOfDay('sunset')}
-                    style={compactBtnStyle(hud.timeOfDay === 'sunset' ? '#ea580c' : '#334155')}
-                  >
+                  <button onClick={() => sceneRef.current?.setTimeOfDay('sunset')} style={compactBtnStyle(hud.timeOfDay === 'sunset' ? '#ea580c' : '#334155')}>
                     傍晚
                   </button>
-                  <button
-                    onClick={() => sceneRef.current?.setTimeOfDay('night')}
-                    style={compactBtnStyle(hud.timeOfDay === 'night' ? '#4338ca' : '#334155')}
-                  >
+                  <button onClick={() => sceneRef.current?.setTimeOfDay('night')} style={compactBtnStyle(hud.timeOfDay === 'night' ? '#4338ca' : '#334155')}>
                     夜景
                   </button>
+                  <button onClick={() => sceneRef.current?.photoLandmark()} style={compactBtnStyle('#059669')}>
+                    📷打卡
+                  </button>
                 </div>
 
-                {/* 快捷传送 */}
+                {/* 1:1 真实地标传送 */}
+                <div style={{ fontSize: 10, opacity: 0.72, marginBottom: 2 }}>地标传送（1:1真实坐标）：</div>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
-                  <button onClick={() => sceneRef.current?.teleportTo(24, -44)} style={teleBtnStyle}>
-                    西街
+                  <button
+                    onClick={() => sceneRef.current?.enterCbdDriveShowcase()}
+                    style={{ ...teleBtnStyle, background: '#ea580c', borderColor: '#fb923c', color: '#fff', fontWeight: 700 }}
+                  >
+                    🏎️东海CBD飙车
                   </button>
-                  <button onClick={() => sceneRef.current?.teleportTo(-71, -28)} style={teleBtnStyle}>
-                    东西塔
-                  </button>
-                  <button onClick={() => sceneRef.current?.teleportTo(58, 96)} style={teleBtnStyle}>
-                    音乐喷泉
-                  </button>
-                  <button onClick={() => sceneRef.current?.teleportTo(0, 180)} style={teleBtnStyle}>
-                    跨江大桥
-                  </button>
+                  <button onClick={() => sceneRef.current?.teleportTo(8, 18)} style={teleBtnStyle}>钟楼</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-242, -45)} style={teleBtnStyle}>西街</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-454, -155)} style={teleBtnStyle}>东西塔</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(343, 460)} style={teleBtnStyle}>清净寺</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(525, 450)} style={teleBtnStyle}>关岳庙</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(30, 1185)} style={teleBtnStyle}>天后宫</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1435)} style={teleBtnStyle}>万达广场</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(3110, 2293)} style={teleBtnStyle}>晋江大桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(6088, 2600)} style={teleBtnStyle}>东海摩天轮</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(8814, -4240)} style={teleBtnStyle}>洛阳桥</button>
                 </div>
 
-                {/* 航拍机位角度选择 */}
-                <div style={{ fontSize: 10, opacity: 0.72, marginBottom: 3 }}>航拍视角：</div>
+                {/* 航拍机位 */}
+                <div style={{ fontSize: 10, opacity: 0.72, marginBottom: 2 }}>航拍视角：</div>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   {(
                     [
@@ -249,216 +282,346 @@ export default function App() {
             )}
           </div>
 
-          {/* 右下角拍照与互动按钮（避免窄屏与左上角面板重叠） */}
-          <div style={{ position: 'absolute', bottom: 52, right: 14, display: 'flex', gap: 8 }}>
-            <button
-              onClick={() => sceneRef.current?.triggerFirework()}
-              style={actionBtnStyle('#f59e0b')}
-            >
-              放烟花 (G)
+          {/* 右上角轻量快捷拍照条 */}
+          <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 5, zIndex: 15 }}>
+            <button onClick={() => sceneRef.current?.photoLandmark()} style={actionBtnStyle('rgba(5, 150, 105, 0.85)')}>
+              📷打卡
             </button>
-            <button
-              onClick={() => sceneRef.current?.triggerSkyLantern()}
-              style={actionBtnStyle('#ef4444')}
-            >
-              放孔明灯 (L)
+            <button onClick={() => sceneRef.current?.triggerFirework()} style={actionBtnStyle('rgba(217, 119, 6, 0.85)')}>
+              烟花(G)
             </button>
-            <button
-              onClick={() => setHideUi(true)}
-              style={actionBtnStyle('#334155')}
-            >
-              隐藏UI拍照
+            <button onClick={() => setHideUi(true)} style={actionBtnStyle('rgba(30, 41, 59, 0.82)')}>
+              纯净画面
             </button>
           </div>
 
-          {/* 顶部中央外卖订单状态条 */}
+          {/* 左下角车载街道小地图雷达（1:1 对标参考视频与《网上南宁》左下角深墨绿雷达） */}
+          <div style={{ position: 'absolute', bottom: 14, left: 14, zIndex: 15 }}>
+            <MiniMapRadar
+              playerPos={hud.playerPos}
+              unlockedLandmarks={snap.unlockedLandmarks}
+              activeOrder={snap.activeOrder}
+            />
+          </div>
+
+          {/* 右下角拟真自动挡位与数字车速仪表（1:1 对标参考视频右下角 D2 / 62 km/h 仪表） */}
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 14,
+              right: 16,
+              display: 'flex',
+              alignItems: 'baseline',
+              gap: 10,
+              padding: '8px 14px',
+              borderRadius: 10,
+              background: 'rgba(7, 16, 24, 0.78)',
+              border: '1px solid rgba(148, 163, 184, 0.25)',
+              backdropFilter: 'blur(8px)',
+              color: '#f8fafc',
+              fontFamily: '"Segoe UI", "Microsoft YaHei", monospace',
+              boxShadow: '0 6px 20px rgba(0,0,0,0.4)',
+              zIndex: 15,
+            }}
+          >
+            <span
+              style={{
+                padding: '2px 7px',
+                borderRadius: 5,
+                background: hud.gearLabel.startsWith('D') ? 'rgba(234, 88, 12, 0.9)' : 'rgba(51, 65, 85, 0.9)',
+                color: '#fff',
+                fontWeight: 800,
+                fontSize: 13,
+                letterSpacing: 0.5,
+              }}
+            >
+              {hud.gearLabel}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
+              <span style={{ fontSize: 26, fontWeight: 800, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
+                {hud.speedKmh}
+              </span>
+              <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600 }}>km/h</span>
+            </div>
+          </div>
+
+          {/* 当前进行中的外卖任务悬浮条 */}
           {snap.activeOrder && (
             <div
               style={{
                 position: 'absolute',
-                top: 14,
+                top: 12,
                 left: '50%',
                 transform: 'translateX(-50%)',
-                padding: '10px 18px',
-                borderRadius: 12,
-                background: 'rgba(15, 23, 42, 0.9)',
-                border: '1px solid rgba(250, 204, 21, 0.5)',
+                padding: '7px 14px',
+                borderRadius: 10,
+                background: 'rgba(124, 45, 18, 0.92)',
+                border: '1px solid #fb923c',
                 color: '#fff',
-                fontSize: 13,
-                minWidth: 320,
-                textAlign: 'center',
+                fontSize: 12,
+                boxShadow: '0 6px 20px rgba(0,0,0,0.4)',
               }}
             >
-              <div style={{ fontWeight: 700, color: '#fde047', marginBottom: 4 }}>
-                配送中：{snap.activeOrder.title} → {snap.activeOrder.targetName}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                <span>剩余时间：{Math.ceil(snap.activeOrder.timeLeft)} 秒</span>
-                <span>奖励：+{snap.activeOrder.reward} 币</span>
-                <span style={{ color: snap.activeOrder.stability < 45 ? '#f87171' : '#4ade80' }}>
-                  汤碗稳定度：{snap.activeOrder.stability}%
-                </span>
-              </div>
+              <strong>外卖进行中：</strong>
+              {snap.activeOrder.title} → <strong>{snap.activeOrder.targetName}</strong> ｜ 剩余{' '}
+              {Math.ceil(snap.activeOrder.timeLeft)}s ｜ 汤碗稳定度 {snap.activeOrder.stability}%
             </div>
           )}
 
-          {/* Toast 通知 */}
-          {snap.toast && (
-            <div
-              style={{
-                position: 'absolute',
-                top: snap.activeOrder ? 88 : 20,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                padding: '9px 18px',
-                borderRadius: 999,
-                background: 'rgba(234, 88, 12, 0.95)',
-                color: '#fff',
-                fontWeight: 600,
-                fontSize: 13,
-                boxShadow: '0 6px 20px rgba(0,0,0,0.35)',
-              }}
-            >
-              {snap.toast}
-            </div>
-          )}
-
-          {/* 附近互动提示 */}
+          {/* 靠近交互提示 */}
           {hud.nearbyPrompt && (
             <div
               style={{
                 position: 'absolute',
-                bottom: 58,
+                bottom: 72,
                 left: '50%',
                 transform: 'translateX(-50%)',
-                padding: '8px 18px',
-                borderRadius: 10,
-                background: 'rgba(22, 163, 74, 0.92)',
-                color: '#fff',
-                fontWeight: 700,
-                fontSize: 14,
+                padding: '7px 16px',
+                borderRadius: 999,
+                background: 'rgba(15, 23, 42, 0.9)',
+                border: '1px solid #38bdf8',
+                color: '#e0f2fe',
+                fontSize: 13,
+                fontWeight: 600,
               }}
             >
               {hud.nearbyPrompt}
             </div>
           )}
 
-          {/* 底部快捷键提示栏 */}
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 12,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              padding: '6px 16px',
-              borderRadius: 999,
-              background: 'rgba(9, 15, 32, 0.78)',
-              color: '#cbd5e1',
-              fontSize: 12,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            WASD 移动 / Shift 加速 / Space 跳 / F 骑小电驴 / E 互动 / Z 外卖 / C 换装 / G 烟花 / L 孔明灯 / V 切换视角
-          </div>
-
-          {/* Z 外卖任务弹窗 */}
-          {openPanel === 'task' && (
-            <div style={modalStyle}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-                <b style={{ fontSize: 16 }}>西街外卖接单站 (Z)</b>
-                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>
-                  ✕
-                </button>
-              </div>
-              <p style={{ fontSize: 12, opacity: 0.8, marginTop: 0 }}>
-                骑小电驴送面线糊/四果汤到指定金色光柱地标。撞到墙或柱子会洒汤扣稳定度！
-              </p>
-              {snap.activeOrder ? (
-                <div>
-                  <div style={{ marginBottom: 10 }}>
-                    当前任务：<b>{snap.activeOrder.title}</b> → {snap.activeOrder.targetName}
-                  </div>
-                  <button
-                    onClick={() => sceneRef.current?.gameLoop.cancelOrder()}
-                    style={actionBtnStyle('#dc2626')}
-                  >
-                    放弃当前订单
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={() => {
-                    sceneRef.current?.gameLoop.startDeliveryOrder();
-                    setOpenPanel('none');
-                  }}
-                  style={actionBtnStyle('#ea580c')}
-                >
-                  立即接一单（送到随机泉州地标）
-                </button>
-              )}
+          {/* Toast */}
+          {snap.toast && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 112,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                padding: '8px 16px',
+                borderRadius: 10,
+                background: 'rgba(6, 78, 59, 0.94)',
+                border: '1px solid #34d399',
+                color: '#ecfdf5',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              {snap.toast}
             </div>
           )}
 
-          {/* C 换装衣柜弹窗 */}
+          {/* 底部操作提示 */}
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 10,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              padding: '4px 12px',
+              borderRadius: 999,
+              background: 'rgba(9, 15, 32, 0.75)',
+              color: '#cbd5e1',
+              fontSize: 11,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            WASD 移动/驾驶 ｜ Shift 加速 ｜ F 上下车 ｜ V 航拍 ｜ Z 外卖 ｜ C 衣柜 ｜ G 烟花 ｜ L 孔明灯
+          </div>
+
+          {/* 车库选车弹窗 */}
+          {openPanel === 'garage' && (
+            <div style={modalStyle}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
+                <strong style={{ fontSize: 15 }}>刺桐车库 · 载具切换</strong>
+                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>✕</button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                {(
+                  [
+                    ['scooter', '🛵 电动小电驴', '街头灵活穿梭 100km/h'],
+                    ['xiaobai', '🚐 泉州小白观光车', '古城经典电动巴士'],
+                    ['car', '🏎️ 城市跑车', '高速巡航 136km/h'],
+                    ['tank', '🪖 主战坦克', '全城重装巡游'],
+                    ['warship', '🚢 现代驱逐舰', '晋江下游航道破浪'],
+                    ['walk', '🚶 下车步行', '回到步行漫游模式'],
+                  ] as const
+                ).map(([id, title, sub]) => {
+                  const active = hud.activeVehicle === id;
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => {
+                        sceneRef.current?.summonVehicle(id);
+                        setOpenPanel('none');
+                      }}
+                      style={{
+                        textAlign: 'left',
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: active ? '1px solid #38bdf8' : '1px solid #334155',
+                        background: active ? '#0369a1' : '#1e293b',
+                        color: '#f8fafc',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: 12 }}>{title}</div>
+                      <div style={{ fontSize: 10, opacity: 0.78 }}>{sub}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 世遗打卡册 + 幸运转盘 + 钓鱼弹窗 */}
+          {openPanel === 'stamps' && (
+            <div style={{ ...modalStyle, width: 420, maxHeight: '80vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
+                <strong style={{ fontSize: 15 }}>
+                  泉州世遗打卡册 ({snap.unlockedLandmarks.length}/{LANDMARK_STAMPS.length})
+                </strong>
+                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>✕</button>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+                <button onClick={() => sceneRef.current?.photoLandmark()} style={{ ...actionBtnStyle('#059669'), flex: 1 }}>
+                  📷 当前位置打卡拍照
+                </button>
+                <button onClick={() => sceneRef.current?.spinWheel()} style={{ ...actionBtnStyle('#d97706'), flex: 1 }}>
+                  🎡 幸运转盘 (20币)
+                </button>
+                <button onClick={() => sceneRef.current?.goFishing()} style={{ ...actionBtnStyle('#0284c7'), flex: 1 }}>
+                  🎣 晋江垂钓 (+币)
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {LANDMARK_STAMPS.map((lm) => {
+                  const unlocked = snap.unlockedLandmarks.includes(lm.id);
+                  return (
+                    <div
+                      key={lm.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '7px 10px',
+                        borderRadius: 8,
+                        background: unlocked ? 'rgba(6, 78, 59, 0.45)' : 'rgba(30, 41, 59, 0.75)',
+                        border: unlocked ? '1px solid #10b981' : '1px solid #334155',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 700 }}>
+                          {unlocked ? '✅ ' : '🔒 '}
+                          {lm.name} <span style={{ fontSize: 10, color: '#94a3b8' }}>({lm.area})</span>
+                        </div>
+                        <div style={{ fontSize: 10, color: '#cbd5e1' }}>{lm.desc} · 奖励 +{lm.reward}币</div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          sceneRef.current?.teleportTo(lm.x, lm.z - 25);
+                          setOpenPanel('none');
+                        }}
+                        style={teleBtnStyle}
+                      >
+                        前往
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 外卖任务弹窗 */}
+          {openPanel === 'task' && (
+            <div style={modalStyle}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                <strong style={{ fontSize: 15 }}>西街外卖跑腿</strong>
+                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>✕</button>
+              </div>
+              <p style={{ fontSize: 12, opacity: 0.85, marginBottom: 10 }}>
+                骑上小电驴或小白观光车，把泉州小吃稳稳送到指定地点。注意别撞墙洒汤！
+              </p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={() => { sceneRef.current?.gameLoop.startDeliveryOrder(); setOpenPanel('none'); }} style={actionBtnStyle('#ea580c')}>
+                  接新外卖单
+                </button>
+                {snap.activeOrder && (
+                  <button onClick={() => sceneRef.current?.gameLoop.cancelOrder()} style={actionBtnStyle('#475569')}>
+                    放弃当前单
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 换装衣柜 + 捏脸入口弹窗 */}
           {openPanel === 'wardrobe' && (
             <div style={modalStyle}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-                <b style={{ fontSize: 16 }}>泉州换装衣柜 (C) · 余额 {snap.coins} 币</b>
-                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>
-                  ✕
-                </button>
+                <strong style={{ fontSize: 15 }}>换装衣柜 · 闽南币 {snap.coins}</strong>
+                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>✕</button>
               </div>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>服装款式</div>
+              <button
+                onClick={() => setOpenPanel('creator')}
+                style={{ ...actionBtnStyle('#0284c7'), width: '100%', marginBottom: 10 }}
+              >
+                🎨 重新捏脸 / 修改昵称与肤色
+              </button>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>服饰</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 12 }}>
-                {OUTFIT_CATALOG.map((o) => {
-                  const owned = snap.unlockedOutfits.includes(o.id);
-                  const active = snap.currentOutfit === o.id;
+                {OUTFIT_CATALOG.map((item) => {
+                  const unlocked = snap.unlockedOutfits.includes(item.id);
+                  const active = snap.currentOutfit === item.id;
                   return (
                     <button
-                      key={o.id}
-                      onClick={() => sceneRef.current?.selectOutfit(o.id)}
+                      key={item.id}
+                      onClick={() => sceneRef.current?.selectOutfit(item.id)}
                       style={{
                         padding: '7px 8px',
-                        borderRadius: 8,
-                        border: active ? '2px solid #facc15' : '1px solid #475569',
-                        background: active ? '#1e293b' : '#0f172a',
-                        color: '#fff',
+                        borderRadius: 7,
+                        border: active ? '2px solid #38bdf8' : '1px solid #475569',
+                        background: '#1e293b',
+                        color: '#f8fafc',
                         cursor: 'pointer',
-                        fontSize: 12,
+                        fontSize: 11,
                         textAlign: 'left',
                       }}
                     >
-                      <div>{o.name}</div>
-                      <div style={{ fontSize: 11, color: owned ? '#4ade80' : '#fbbf24' }}>
-                        {active ? '已穿戴' : owned ? '点击换上' : `${o.price} 闽南币`}
+                      <div>{item.name}</div>
+                      <div style={{ color: unlocked ? '#34d399' : '#fbbf24' }}>
+                        {active ? '穿戴中' : unlocked ? '已拥有' : `${item.price} 闽南币`}
                       </div>
                     </button>
                   );
                 })}
               </div>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>泉州特色头饰</div>
+
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>头饰（含蟳埔簪花围）</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                {HAT_CATALOG.map((h) => {
-                  const owned = snap.unlockedHats.includes(h.id);
-                  const active = snap.currentHat === h.id;
+                {HAT_CATALOG.map((item) => {
+                  const unlocked = snap.unlockedHats.includes(item.id);
+                  const active = snap.currentHat === item.id;
                   return (
                     <button
-                      key={h.id}
-                      onClick={() => sceneRef.current?.selectHat(h.id)}
+                      key={item.id}
+                      onClick={() => sceneRef.current?.selectHat(item.id)}
                       style={{
                         padding: '7px 8px',
-                        borderRadius: 8,
-                        border: active ? '2px solid #facc15' : '1px solid #475569',
-                        background: active ? '#1e293b' : '#0f172a',
-                        color: '#fff',
+                        borderRadius: 7,
+                        border: active ? '2px solid #f472b6' : '1px solid #475569',
+                        background: '#1e293b',
+                        color: '#f8fafc',
                         cursor: 'pointer',
-                        fontSize: 12,
+                        fontSize: 11,
                         textAlign: 'left',
                       }}
                     >
-                      <div>{h.name}</div>
-                      <div style={{ fontSize: 11, color: owned ? '#4ade80' : '#fbbf24' }}>
-                        {active ? '已佩戴' : owned ? '点击佩戴' : `${h.price} 闽南币`}
+                      <div>{item.name}</div>
+                      <div style={{ color: unlocked ? '#34d399' : '#fbbf24' }}>
+                        {active ? '佩戴中' : unlocked ? '已拥有' : `${item.price} 闽南币`}
                       </div>
                     </button>
                   );
@@ -494,14 +657,14 @@ const compactBtnStyle = (bg: string): React.CSSProperties => ({
 });
 
 const actionBtnStyle = (bg: string): React.CSSProperties => ({
-  padding: '6px 12px',
-  borderRadius: 8,
+  padding: '5px 10px',
+  borderRadius: 7,
   border: 'none',
   background: bg,
   color: '#fff',
   cursor: 'pointer',
   fontWeight: 600,
-  fontSize: 12,
+  fontSize: 11,
 });
 
 const modalStyle: React.CSSProperties = {
@@ -510,6 +673,7 @@ const modalStyle: React.CSSProperties = {
   left: '50%',
   transform: 'translate(-50%, -50%)',
   width: 360,
+  maxWidth: '92vw',
   padding: '16px 18px',
   borderRadius: 14,
   background: 'rgba(15, 23, 42, 0.94)',

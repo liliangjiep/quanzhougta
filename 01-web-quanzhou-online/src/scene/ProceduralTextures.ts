@@ -14,6 +14,9 @@ export interface ArchitecturalTextures {
   grassLawnMap: THREE.CanvasTexture;
   waterNormalMap: THREE.CanvasTexture;
   sidewalkTileMap: THREE.CanvasTexture;
+  glassCurtainMap: THREE.CanvasTexture;
+  wetRoadRoughnessMap: THREE.CanvasTexture;
+  foliageLeafMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -247,6 +250,85 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
   }
   const sidewalkTileMap = toRepeatTexture(swCanvas, 24, 4, true);
 
+  // 11. 现代高楼钢蓝玻璃幕墙 + 银灰铝合金窗框贴图（对标深圳春笋/写字楼）
+  const [gcCanvas, gcCtx] = makeCanvas(256, 256);
+  gcCtx.fillStyle = '#335c7d';
+  gcCtx.fillRect(0, 0, 256, 256);
+  const gCols = 8;
+  const gRows = 8;
+  const gw = 256 / gCols;
+  const gh = 256 / gRows;
+  for (let r = 0; r < gRows; r++) {
+    for (let c = 0; c < gCols; c++) {
+      const hVal = (r * 29 + c * 17) % 100;
+      const grad = gcCtx.createLinearGradient(c * gw, r * gh, c * gw + gw, r * gh + gh);
+      if (hVal < 25) {
+        grad.addColorStop(0, '#4c7ea3');
+        grad.addColorStop(1, '#2b4f6e');
+      } else if (hVal < 60) {
+        grad.addColorStop(0, '#3a6b8e');
+        grad.addColorStop(1, '#23425c');
+      } else {
+        grad.addColorStop(0, '#5a8eb3');
+        grad.addColorStop(1, '#31597a');
+      }
+      gcCtx.fillStyle = grad;
+      gcCtx.fillRect(c * gw + 2, r * gh + 2, gw - 4, gh - 4);
+      // 铝合金竖挺与横梁
+      gcCtx.strokeStyle = '#94aebf';
+      gcCtx.lineWidth = 2;
+      gcCtx.strokeRect(c * gw + 1, r * gh + 1, gw - 2, gh - 2);
+    }
+    // 楼板层间深色隔带
+    gcCtx.fillStyle = '#1b3145';
+    gcCtx.fillRect(0, r * gh, 256, 3);
+  }
+  const glassCurtainMap = toRepeatTexture(gcCanvas, 1, 1, true);
+
+  // 12. 雨后微湿沥青粗糙度斑驳贴图（深色=水膜镜面低粗糙度，浅色=沥青微粒）
+  const [wrCanvas, wrCtx] = makeCanvas(256, 256);
+  wrCtx.fillStyle = '#383838'; // 平均 roughness ~ 0.22
+  wrCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 240; i++) {
+    const rx = (i * 73) % 256;
+    const ry = (i * 137) % 256;
+    const rr = 10 + (i % 26);
+    const g = wrCtx.createRadialGradient(rx, ry, 1, rx, ry, rr);
+    const dark = i % 3 === 0;
+    g.addColorStop(0, dark ? 'rgba(14,14,14,0.65)' : 'rgba(92,92,92,0.45)');
+    g.addColorStop(1, 'rgba(56,56,56,0)');
+    wrCtx.fillStyle = g;
+    wrCtx.fillRect(rx - rr, ry - rr, rr * 2, rr * 2);
+  }
+  const wetRoadRoughnessMap = toRepeatTexture(wrCanvas, 16, 16, false);
+
+  // 13. 亚热带香樟/榕树多层镂空叶片簇贴图（Alpha Cutout 告别塑料绿球）
+  const [lfCanvas, lfCtx] = makeCanvas(256, 256);
+  lfCtx.clearRect(0, 0, 256, 256);
+  for (let i = 0; i < 210; i++) {
+    const ang = ((i * 137.5) % 360) * (Math.PI / 180);
+    const rad = Math.pow(((i * 73) % 100) / 100, 0.62) * 102;
+    const lx = 128 + Math.cos(ang) * rad;
+    const ly = 128 + Math.sin(ang) * rad;
+    const rx = 9 + (i % 8);
+    const ry = 5.5 + (i % 5);
+    const sun = Math.max(0, Math.min(1, (1 - ly / 256) * 0.72 + ((i % 7) - 3) * 0.05));
+    const r = Math.round(32 + sun * 56);
+    const g = Math.round(78 + sun * 86);
+    const b = Math.round(30 + sun * 28);
+    lfCtx.save();
+    lfCtx.translate(lx, ly);
+    lfCtx.rotate((i * 47) % Math.PI);
+    lfCtx.fillStyle = `rgb(${r},${g},${b})`;
+    lfCtx.beginPath();
+    lfCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    lfCtx.fill();
+    lfCtx.restore();
+  }
+  const foliageLeafMap = new THREE.CanvasTexture(lfCanvas);
+  foliageLeafMap.colorSpace = THREE.SRGBColorSpace;
+  foliageLeafMap.anisotropy = 4;
+
   return {
     redBrickMap,
     redBrickBump,
@@ -261,6 +343,9 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
     grassLawnMap,
     waterNormalMap,
     sidewalkTileMap,
+    glassCurtainMap,
+    wetRoadRoughnessMap,
+    foliageLeafMap,
     dispose: () => {
       redBrickMap.dispose();
       redBrickBump.dispose();
@@ -275,6 +360,9 @@ export function createArchitecturalTextures(): ArchitecturalTextures {
       grassLawnMap.dispose();
       waterNormalMap.dispose();
       sidewalkTileMap.dispose();
+      glassCurtainMap.dispose();
+      wetRoadRoughnessMap.dispose();
+      foliageLeafMap.dispose();
     },
   };
 }

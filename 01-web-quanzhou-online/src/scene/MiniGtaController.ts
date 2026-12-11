@@ -32,6 +32,8 @@ export class MiniGtaController {
   public readonly group = new THREE.Group();
   public readonly playerGroup = new THREE.Group();
 
+  private skinMat!: THREE.MeshStandardMaterial;
+  private hairMat!: THREE.MeshStandardMaterial;
   private torsoMat!: THREE.MeshStandardMaterial;
   private pantsMat!: THREE.MeshStandardMaterial;
   private hatGroup = new THREE.Group();
@@ -47,6 +49,12 @@ export class MiniGtaController {
   private scooterGroup = new THREE.Group();
   public isRidingScooter = false;
 
+  private playerXiaobaiGroup = new THREE.Group();
+  public isDrivingXiaobai = false;
+
+  private playerCarGroup = new THREE.Group();
+  public isDrivingCar = false;
+
   private playerTankGroup = new THREE.Group();
   public isDrivingTank = false;
 
@@ -54,7 +62,17 @@ export class MiniGtaController {
   private warshipSpawned = false;
   public isDrivingWarship = false;
 
+  public activeVehicle: 'walk' | 'scooter' | 'xiaobai' | 'car' | 'tank' | 'warship' = 'walk';
+  public currentSpeedKmh = 0;
+  public currentGear = 'P';
+  private carDriveSpeed = 0;
+  private carSteerVisual = 0;
+  private carPitchVisual = 0;
+  private carWheels: THREE.Object3D[] = [];
+
   private colliders: ColliderBox[] = [];
+  private extraColliders: ColliderBox[] = [];
+  private elevationSampler: (x: number, z: number) => number = () => 0;
   private onImpact?: () => void;
   private velocityY = 0;
   private isGrounded = true;
@@ -69,18 +87,29 @@ export class MiniGtaController {
     this.group.name = 'CompactMiniGta';
     this.buildPixelPlayer();
     this.buildScooter();
+    this.buildPlayerXiaobai();
+    this.buildPlayerCar();
     this.buildPlayerTank();
     this.buildPlayerWarship();
     this.buildLaneCars();
     this.buildCityNpcs();
 
-    // 主角初始站在钟楼北侧、西街口广场，一眼看到钟楼、东西塔与西街灯笼
-    this.playerGroup.position.set(12, 0.16, -10);
+    // 主角初始站在真实泉州钟楼十字路口南侧
+    this.playerGroup.position.set(8, 0.16, 18);
     this.playerGroup.rotation.y = Math.PI;
-    this.group.add(this.playerGroup, this.scooterGroup, this.playerTankGroup, this.playerWarshipGroup);
+    this.scooterGroup.position.set(14, 0.16, 18);
+    this.group.add(
+      this.playerGroup,
+      this.scooterGroup,
+      this.playerXiaobaiGroup,
+      this.playerCarGroup,
+      this.playerTankGroup,
+      this.playerWarshipGroup
+    );
 
     void this.tryLoadExternalPlayer();
     void this.tryLoadExternalModel('/models/scooter.glb', this.scooterGroup, 1.45);
+    void this.tryLoadPlayerCarModel();
     void this.tryLoadPlayerTankModel();
     void this.tryLoadPlayerWarshipModel();
   }
@@ -153,17 +182,25 @@ export class MiniGtaController {
     this.colliders = colliders;
   }
 
+  setExtraColliders(colliders: ColliderBox[]) {
+    this.extraColliders = colliders;
+  }
+
+  setElevationSampler(fn: (x: number, z: number) => number) {
+    this.elevationSampler = fn;
+  }
+
   private buildPixelPlayer() {
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf7cfa8, roughness: 0.7 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    this.skinMat = new THREE.MeshStandardMaterial({ color: 0xf7cfa8, roughness: 0.7 });
+    this.hairMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
     this.torsoMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7 });
     this.pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), skinMat);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), this.skinMat);
     head.position.y = 1.85;
     head.castShadow = true;
-    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 0.6), hairMat);
+    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 0.6), this.hairMat);
     hair.position.set(0, 2.1, 0);
     const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), eyeMat);
     eyeL.position.set(-0.12, 1.87, 0.28);
@@ -179,9 +216,9 @@ export class MiniGtaController {
 
     const armGeo = new THREE.BoxGeometry(0.2, 0.68, 0.22);
     armGeo.translate(0, -0.3, 0);
-    this.playerLeftArm = new THREE.Mesh(armGeo, skinMat);
+    this.playerLeftArm = new THREE.Mesh(armGeo, this.skinMat);
     this.playerLeftArm.position.set(-0.42, 1.5, 0);
-    this.playerRightArm = new THREE.Mesh(armGeo, skinMat);
+    this.playerRightArm = new THREE.Mesh(armGeo, this.skinMat);
     this.playerRightArm.position.set(0.42, 1.5, 0);
 
     const legGeo = new THREE.BoxGeometry(0.24, 0.76, 0.26);
@@ -203,6 +240,18 @@ export class MiniGtaController {
       this.playerLeftLeg,
       this.playerRightLeg
     );
+  }
+
+  applyProfileAppearance(
+    skinColor: number,
+    hairColor: number,
+    shirtColor: number,
+    pantsColor: number,
+    hat: HatItem['id']
+  ) {
+    this.skinMat.color.setHex(skinColor);
+    this.hairMat.color.setHex(hairColor);
+    this.applyAppearance(shirtColor, pantsColor, hat);
   }
 
   /**
@@ -341,8 +390,8 @@ export class MiniGtaController {
       this.cars.push({ group: m, axis: 'x', dir: c.dir, speed: 14, minPos: -115, maxPos: 115 });
     }
 
-    // 异步替换为 Blender 精雕汽车模型 /models/car.glb
-    void new GLTFLoader().loadAsync('/models/car.glb').then((gltf) => {
+    // 异步替换为 Blender 曲面流线轿跑模型 /models/traffic-sedan.glb
+    void new GLTFLoader().loadAsync('/models/traffic-sedan.glb').then((gltf) => {
       for (let i = 0; i < this.cars.length; i++) {
         const clone = gltf.scene.clone(true);
         const col = ewConfigs[i].color;
@@ -351,9 +400,13 @@ export class MiniGtaController {
           if (mesh.isMesh) {
             mesh.castShadow = true;
             if (mesh.name.includes('Car_Paint')) {
-              const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-              mat.color.setHex(col);
-              mesh.material = mat;
+              mesh.material = new THREE.MeshPhysicalMaterial({
+                color: col,
+                metalness: 0.46,
+                roughness: 0.14,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.06,
+              });
             }
           }
         });
@@ -457,6 +510,247 @@ export class MiniGtaController {
     }
   }
 
+  private buildPlayerXiaobai() {
+    this.playerXiaobaiGroup.visible = false;
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.15 });
+    const blueStripMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, emissive: 0x0284c7, emissiveIntensity: 0.25 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15, metalness: 0.7 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+    const lightMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 1.8 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.35, 3.6), whiteMat);
+    body.position.y = 0.95;
+    body.castShadow = true;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.24, 3.62), blueStripMat);
+    strip.position.y = 0.72;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.22, 3.4), whiteMat);
+    roof.position.y = 2.05;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.65, 3.1), glassMat);
+    cabin.position.y = 1.68;
+    for (const [wx, wz] of [[-0.85, 1.1], [0.85, 1.1], [-0.85, -1.1], [0.85, -1.1]]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12), tireMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(wx, 0.32, wz);
+      this.playerXiaobaiGroup.add(wheel);
+    }
+    for (const lx of [-0.55, 0.55]) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.1), lightMat);
+      lamp.position.set(lx, 0.65, 1.82);
+      this.playerXiaobaiGroup.add(lamp);
+    }
+    this.playerXiaobaiGroup.add(body, strip, roof, cabin);
+  }
+
+  public setYaw(yaw: number) {
+    this.playerYaw = yaw;
+    this.carDriveSpeed = 0;
+    this.currentSpeedKmh = 0;
+    this.currentGear = this.isDrivingCar ? 'D1' : 'P';
+    this.playerGroup.rotation.y = yaw;
+    if (this.isDrivingCar) this.playerCarGroup.rotation.set(0, yaw, 0);
+    if (this.isDrivingXiaobai) this.playerXiaobaiGroup.rotation.y = yaw;
+    if (this.isDrivingTank) this.playerTankGroup.rotation.y = yaw;
+    if (this.isRidingScooter) this.scooterGroup.rotation.y = yaw;
+  }
+
+  private buildPlayerCar() {
+    this.playerCarGroup.visible = false;
+    // 参考视频同款亮橙色汽车级清漆材质 (clearcoat 镜面反光)
+    const orangePaint = new THREE.MeshPhysicalMaterial({
+      color: 0xea580c,
+      metalness: 0.42,
+      roughness: 0.14,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.7,
+    });
+    const carbonBlack = new THREE.MeshStandardMaterial({
+      color: 0x111827,
+      roughness: 0.35,
+      metalness: 0.5,
+    });
+    const darkGlass = new THREE.MeshPhysicalMaterial({
+      color: 0x090d16,
+      roughness: 0.08,
+      metalness: 0.85,
+      clearcoat: 1.0,
+    });
+    const tailRed = new THREE.MeshStandardMaterial({
+      color: 0xff1e38,
+      emissive: 0xff1e38,
+      emissiveIntensity: 3.0,
+    });
+    const headWhite = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfff7ed,
+      emissiveIntensity: 2.8,
+    });
+    const rimMetal = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.88, roughness: 0.2 });
+
+    // 主宽体低趴底盘 (+Z 为车头, -Z 为车尾)
+    const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.44, 4.46), orangePaint);
+    lowerHull.position.y = 0.44;
+    lowerHull.castShadow = true;
+
+    // 两侧宽体肩线翼子板
+    for (const sx of [-0.94, 0.94]) {
+      const fender = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.38, 4.28), orangePaint);
+      fender.position.set(sx, 0.54, 0);
+      fender.castShadow = true;
+      this.playerCarGroup.add(fender);
+    }
+
+    // 流线锥台溜背座舱（上窄下宽，告别生硬方盒子车顶）+ 橙色流线顶盖
+    const cabinGeo = new THREE.CylinderGeometry(0.92, 1.24, 0.46, 4);
+    cabinGeo.rotateY(Math.PI / 4);
+    cabinGeo.scale(1.0, 1.0, 1.38);
+    const cabin = new THREE.Mesh(cabinGeo, darkGlass);
+    cabin.position.set(0, 0.85, 0.12);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.06, 1.18), orangePaint);
+    roof.position.set(0, 1.09, 0.16);
+
+    // 后背黑色横条百叶引擎盖（复刻视频超跑背部黑色格栅！）
+    for (let i = 0; i < 5; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.05, 0.16), carbonBlack);
+      slat.position.set(0, 0.98 - i * 0.055, -0.72 - i * 0.22);
+      slat.rotation.x = 0.18;
+      this.playerCarGroup.add(slat);
+    }
+
+    // 车尾碳纤维下扩散器 + 车尾黑色饰板
+    const rearPanel = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.34, 0.12), carbonBlack);
+    rearPanel.position.set(0, 0.56, -2.21);
+    const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.18, 0.22), carbonBlack);
+    diffuser.position.set(0, 0.27, -2.18);
+
+    // 锋利回旋镖式左右高亮红尾灯 + 贯穿细灯条
+    const centerBar = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.045, 0.06), tailRed);
+    centerBar.position.set(0, 0.67, -2.25);
+    for (const sx of [-0.66, 0.66]) {
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.09, 0.08), tailRed);
+      tl.position.set(sx, 0.66, -2.25);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.09, 0.12), headWhite);
+      hl.position.set(sx * 1.1, 0.54, 2.22);
+      // 外后视镜
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.14), orangePaint);
+      mirror.position.set(sx * 1.56, 0.84, 0.65);
+      this.playerCarGroup.add(tl, hl, mirror);
+    }
+
+    // 泉州蓝牌「闽C·QZ888」
+    const plateCanvas = document.createElement('canvas');
+    plateCanvas.width = 256;
+    plateCanvas.height = 80;
+    const pCtx = plateCanvas.getContext('2d')!;
+    pCtx.fillStyle = '#1d4ed8';
+    pCtx.fillRect(0, 0, 256, 80);
+    pCtx.strokeStyle = '#ffffff';
+    pCtx.lineWidth = 4;
+    pCtx.strokeRect(4, 4, 248, 72);
+    pCtx.fillStyle = '#ffffff';
+    pCtx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+    pCtx.textAlign = 'center';
+    pCtx.fillText('闽C·QZ888', 128, 55);
+    const plateTex = new THREE.CanvasTexture(plateCanvas);
+    plateTex.colorSpace = THREE.SRGBColorSpace;
+    const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.35 });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.16), plateMat);
+    plate.rotation.y = Math.PI;
+    plate.position.set(0, 0.44, -2.275);
+
+    // 运动轮毂与宽胎 + 双边四出排气管
+    for (const [wx, wz] of [[-0.98, 1.36], [0.98, 1.36], [-0.98, -1.36], [0.98, -1.36]]) {
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.28, 16), carbonBlack);
+      tire.rotation.z = Math.PI / 2;
+      tire.position.set(wx, 0.34, wz);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.29, 12), rimMetal);
+      rim.rotation.z = Math.PI / 2;
+      rim.position.set(wx, 0.34, wz);
+      this.playerCarGroup.add(tire, rim);
+    }
+    for (const ex of [-0.52, -0.38, 0.38, 0.52]) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 10), rimMetal);
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(ex, 0.27, -2.26);
+      this.playerCarGroup.add(pipe);
+    }
+
+    this.playerCarGroup.add(lowerHull, cabin, roof, rearPanel, diffuser, centerBar, plate);
+  }
+
+  private async tryLoadPlayerCarModel() {
+    try {
+      const res = await fetch('/models/supercar.glb', { method: 'HEAD' });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || ct.includes('text/html')) return;
+      const gltf = await new GLTFLoader().loadAsync('/models/supercar.glb');
+      const car = gltf.scene;
+      this.carWheels = [];
+
+      const orangeClearcoat = new THREE.MeshPhysicalMaterial({
+        color: 0xea580c,
+        metalness: 0.45,
+        roughness: 0.11,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.95,
+      });
+      const cabinDarkGlass = new THREE.MeshPhysicalMaterial({
+        color: 0x060a12,
+        metalness: 0.85,
+        roughness: 0.04,
+        clearcoat: 1.0,
+        envMapIntensity: 2.1,
+      });
+
+      car.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+          if (m.name.includes('Supercar_Body') || m.name.includes('Supercar_RoofAndMirrors')) {
+            m.material = orangeClearcoat;
+          } else if (m.name.includes('Supercar_GlassCabin')) {
+            m.material = cabinDarkGlass;
+          } else if (m.name.startsWith('Wheel_')) {
+            this.carWheels.push(m);
+          }
+        }
+      });
+
+      // 叠加高清矢量中文字体「闽C·QZ888」车尾蓝牌
+      const plateCanvas = document.createElement('canvas');
+      plateCanvas.width = 256;
+      plateCanvas.height = 80;
+      const pCtx = plateCanvas.getContext('2d')!;
+      pCtx.fillStyle = '#1d4ed8';
+      pCtx.fillRect(0, 0, 256, 80);
+      pCtx.strokeStyle = '#ffffff';
+      pCtx.lineWidth = 5;
+      pCtx.strokeRect(4, 4, 248, 72);
+      pCtx.fillStyle = '#ffffff';
+      pCtx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+      pCtx.textAlign = 'center';
+      pCtx.fillText('闽C·QZ888', 128, 55);
+      const plateTex = new THREE.CanvasTexture(plateCanvas);
+      plateTex.colorSpace = THREE.SRGBColorSpace;
+      const plateMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.49, 0.155),
+        new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.3 })
+      );
+      plateMesh.rotation.y = Math.PI;
+      plateMesh.position.set(0, 0.41, -2.275);
+      car.add(plateMesh);
+
+      while (this.playerCarGroup.children.length > 0) {
+        this.playerCarGroup.remove(this.playerCarGroup.children[0]);
+      }
+      this.playerCarGroup.add(car);
+    } catch {
+      // 保留内置清漆超跑兜底
+    }
+  }
+
   private buildPlayerTank() {
     this.playerTankGroup.visible = false;
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3f4d36, roughness: 0.7, metalness: 0.3 });
@@ -518,6 +812,83 @@ export class MiniGtaController {
   }
 
   /**
+   * 统一载具召唤入口（支持：小电驴 / 泉州小白观光车 / 城市跑车 / 主战坦克 / 现代军舰 / 下车步行）
+   */
+  summonVehicle(kind: 'walk' | 'scooter' | 'xiaobai' | 'car' | 'tank' | 'warship'): 'walk' | 'scooter' | 'xiaobai' | 'car' | 'tank' | 'warship' {
+    if (kind === 'walk' || this.activeVehicle === kind) {
+      this.exitCurrentVehicle();
+      return 'walk';
+    }
+    if (this.activeVehicle !== 'walk') {
+      this.exitCurrentVehicle();
+    }
+    if (kind === 'warship') {
+      this.summonAndDriveWarship();
+      this.activeVehicle = 'warship';
+      return 'warship';
+    }
+    if (kind === 'tank') {
+      this.summonAndDriveTank();
+      this.activeVehicle = 'tank';
+      return 'tank';
+    }
+    const floorY = this.getFloorHeight(this.playerGroup.position.x, this.playerGroup.position.z);
+    if (kind === 'scooter') {
+      this.isRidingScooter = true;
+      this.scooterGroup.position.set(this.playerGroup.position.x, floorY, this.playerGroup.position.z);
+      this.scooterGroup.rotation.y = this.playerYaw;
+      this.activeVehicle = 'scooter';
+      return 'scooter';
+    }
+    if (kind === 'xiaobai') {
+      this.isDrivingXiaobai = true;
+      this.playerXiaobaiGroup.position.set(this.playerGroup.position.x, floorY, this.playerGroup.position.z);
+      this.playerXiaobaiGroup.rotation.y = this.playerYaw;
+      this.playerXiaobaiGroup.visible = true;
+      this.playerGroup.visible = false;
+      this.activeVehicle = 'xiaobai';
+      return 'xiaobai';
+    }
+    this.isDrivingCar = true;
+    this.playerCarGroup.position.set(this.playerGroup.position.x, floorY, this.playerGroup.position.z);
+    this.playerCarGroup.rotation.y = this.playerYaw;
+    this.playerCarGroup.visible = true;
+    this.playerGroup.visible = false;
+    this.activeVehicle = 'car';
+    return 'car';
+  }
+
+  private exitCurrentVehicle() {
+    if (this.isDrivingWarship) {
+      this.isDrivingWarship = false;
+      this.playerGroup.visible = true;
+      const landY = this.getFloorHeight(3110, 2100);
+      this.playerGroup.position.set(3110, landY, 2100);
+      this.velocityY = 0;
+      this.isGrounded = true;
+    } else if (this.isDrivingTank) {
+      this.isDrivingTank = false;
+      this.playerGroup.visible = true;
+      this.playerGroup.position.x += 2.2;
+    } else if (this.isDrivingXiaobai) {
+      this.isDrivingXiaobai = false;
+      this.playerGroup.visible = true;
+      this.playerGroup.position.x += 1.6;
+    } else if (this.isDrivingCar) {
+      this.isDrivingCar = false;
+      this.playerGroup.visible = true;
+      this.playerGroup.position.x += 1.8;
+    } else if (this.isRidingScooter) {
+      this.isRidingScooter = false;
+      this.playerGroup.position.x += 1.0;
+    }
+    this.activeVehicle = 'walk';
+    this.carDriveSpeed = 0;
+    this.currentSpeedKmh = 0;
+    this.currentGear = 'P';
+  }
+
+  /**
    * 一键开军舰：将玩家切换至晋江水面并驾驶驱逐舰（再点则回到晋江大桥）
    */
   summonAndDriveWarship(): boolean {
@@ -540,7 +911,7 @@ export class MiniGtaController {
     }
 
     if (!this.warshipSpawned) {
-      this.playerWarshipGroup.position.set(-28, -0.35, 215);
+      this.playerWarshipGroup.position.set(3500, -0.1, 2520);
       this.playerYaw = Math.PI / 2;
       this.playerWarshipGroup.rotation.y = this.playerYaw - Math.PI / 2;
       this.warshipSpawned = true;
@@ -591,46 +962,41 @@ export class MiniGtaController {
   }
 
   toggleVehicle(): boolean {
-    if (this.isDrivingWarship) {
-      this.isDrivingWarship = false;
-      this.playerGroup.visible = true;
-      this.playerGroup.position.set(0, 6.5, 210);
-      this.velocityY = 0;
-      this.isGrounded = true;
-      return false;
-    }
-    if (this.isDrivingTank) {
-      this.isDrivingTank = false;
-      this.playerTankGroup.position.set(
-        this.playerGroup.position.x,
-        this.getFloorHeight(this.playerGroup.position.x, this.playerGroup.position.z),
-        this.playerGroup.position.z
-      );
-      this.playerTankGroup.rotation.y = this.playerYaw;
-      this.playerGroup.visible = true;
-      this.playerGroup.position.x += 2.2;
-      return false;
-    }
-    if (this.isRidingScooter) {
-      this.isRidingScooter = false;
-      this.scooterGroup.position.copy(this.playerGroup.position);
-      this.scooterGroup.rotation.y = this.playerYaw;
-      this.playerGroup.position.x += 1.0;
+    if (this.activeVehicle !== 'walk') {
+      this.exitCurrentVehicle();
       return false;
     }
     if (this.playerTankGroup.visible) {
       const tankDist = this.playerGroup.position.distanceTo(this.playerTankGroup.position);
       if (tankDist < 5.5) {
         this.isDrivingTank = true;
+        this.activeVehicle = 'tank';
         this.playerGroup.visible = false;
         this.playerGroup.position.copy(this.playerTankGroup.position);
         this.playerYaw = this.playerTankGroup.rotation.y;
         return true;
       }
     }
+    if (this.playerXiaobaiGroup.visible && this.playerGroup.position.distanceTo(this.playerXiaobaiGroup.position) < 5) {
+      this.isDrivingXiaobai = true;
+      this.activeVehicle = 'xiaobai';
+      this.playerGroup.visible = false;
+      this.playerGroup.position.copy(this.playerXiaobaiGroup.position);
+      this.playerYaw = this.playerXiaobaiGroup.rotation.y;
+      return true;
+    }
+    if (this.playerCarGroup.visible && this.playerGroup.position.distanceTo(this.playerCarGroup.position) < 5) {
+      this.isDrivingCar = true;
+      this.activeVehicle = 'car';
+      this.playerGroup.visible = false;
+      this.playerGroup.position.copy(this.playerCarGroup.position);
+      this.playerYaw = this.playerCarGroup.rotation.y;
+      return true;
+    }
     const dist = this.playerGroup.position.distanceTo(this.scooterGroup.position);
     if (dist < 4.5) {
       this.isRidingScooter = true;
+      this.activeVehicle = 'scooter';
       return true;
     }
     return false;
@@ -641,59 +1007,44 @@ export class MiniGtaController {
   }
 
   /**
-   * 精确地面与跨江斜坡桥面高度计算
+   * 精确地面高度计算（直接采样真实 14km×10km 泉州海拔 DEM）
    */
   public getFloorHeight(x: number, z: number): number {
-    // 跨江斜坡引桥 (z: 92..118, |x| <= 6.2)
-    if (Math.abs(x) <= 6.2 && z >= 92 && z <= 118) {
-      return ((z - 92) / 26) * 6.5;
+    const base = this.elevationSampler(x, z);
+    if (x >= 5250 && x <= 6120 && Math.abs(z - 2590) <= 16.5) {
+      return base + 0.22;
     }
-    // 主跨江大桥 (z: 118..318, |x| <= 7.0)
-    if (Math.abs(x) <= 7.0 && z > 118 && z <= 318) {
-      return 6.5;
-    }
-    // 滨江大道与南北广场
-    if (z >= 86 && z <= 104) return 0.18;
-    if (Math.abs(x) >= 14 && z >= -96 && z <= -14) return 0.2;
-    if (Math.abs(z) >= 6 && Math.abs(z) <= 10) return 0.16;
-    return 0;
+    return base;
   }
 
   private resolveCollisions(nx: number, nz: number): [number, number] {
-    const r = this.isDrivingTank ? 1.45 : this.isRidingScooter ? 0.68 : 0.44;
+      const r = this.isDrivingTank ? 1.45 : (this.isDrivingCar || this.isDrivingXiaobai) ? 1.15 : this.isRidingScooter ? 0.68 : 0.44;
     let x = nx;
     let z = nz;
     let collided = false;
 
-    for (const box of this.colliders) {
-      const closestX = Math.max(box.minX, Math.min(x, box.maxX));
-      const closestZ = Math.max(box.minZ, Math.min(z, box.maxZ));
-      const dx = x - closestX;
-      const dz = z - closestZ;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < r * r) {
-        collided = true;
-        const dist = Math.sqrt(distSq) || 0.001;
-        const push = r - dist;
-        x += (dx / dist) * push;
-        z += (dz / dist) * push;
+    for (const boxList of [this.colliders, this.extraColliders]) {
+      for (const box of boxList) {
+        const closestX = Math.max(box.minX, Math.min(x, box.maxX));
+        const closestZ = Math.max(box.minZ, Math.min(z, box.maxZ));
+        const dx = x - closestX;
+        const dz = z - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < r * r) {
+          collided = true;
+          const dist = Math.sqrt(distSq) || 0.001;
+          const push = r - dist;
+          x += (dx / dist) * push;
+          z += (dz / dist) * push;
+        }
       }
-    }
-
-    // 防止掉进晋江水里（除非在桥上 |x| <= 6.2）
-    if (z > 103.5 && Math.abs(x) > 6.2) {
-      z = 103.5;
-      collided = true;
-    }
-    if (z > 104 && Math.abs(x) > 6.2) {
-      x = Math.sign(x) * 6.2;
     }
 
     if (collided) {
       this.onImpact?.();
     }
 
-    return [THREE.MathUtils.clamp(x, -152, 112), THREE.MathUtils.clamp(z, -132, 314)];
+    return [THREE.MathUtils.clamp(x, -3480, 10480), THREE.MathUtils.clamp(z, -4480, 5480)];
   }
 
   update(dt: number, keys: Set<string>, cameraYaw: number, thirdPersonActive: boolean) {
@@ -711,18 +1062,18 @@ export class MiniGtaController {
         if (isMoving) {
           const inputAngle = Math.atan2(moveX, moveZ);
           this.playerYaw = cameraYaw + inputAngle;
-          const shipSpeed = 18;
+          const shipSpeed = 35;
           const nx = THREE.MathUtils.clamp(
             this.playerWarshipGroup.position.x + Math.sin(this.playerYaw) * shipSpeed * dt,
-            -220,
-            220
+            1200,
+            9800
           );
           const nz = THREE.MathUtils.clamp(
             this.playerWarshipGroup.position.z + Math.cos(this.playerYaw) * shipSpeed * dt,
-            122,
-            326
+            1500,
+            3900
           );
-          this.playerWarshipGroup.position.set(nx, -0.35, nz);
+          this.playerWarshipGroup.position.set(nx, -0.1, nz);
           this.playerWarshipGroup.rotation.y = this.playerYaw - Math.PI / 2;
         }
         this.playerGroup.position.set(
@@ -730,10 +1081,97 @@ export class MiniGtaController {
           4.0,
           this.playerWarshipGroup.position.z
         );
+        this.currentSpeedKmh = isMoving ? Math.round(35 * 1.94) : 0; // 节/kmh显示
+        this.currentGear = isMoving ? 'D3' : 'N';
+      } else if (this.isDrivingCar) {
+        // 拟真跑车驾驶动力学：渐进油门/刹车、平滑转向角、车身加减速俯仰与过弯微侧倾、自动升降挡 (D1~D6)
+        const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+        const maxFwd = isSprint ? 54 : 38;
+        const throttle = -moveZ;
+        const prevSpeed = this.carDriveSpeed;
+
+        if (throttle > 0) {
+          const accel = this.carDriveSpeed < 0 ? 52 : isSprint ? 36 : 28;
+          this.carDriveSpeed = Math.min(maxFwd, this.carDriveSpeed + accel * dt);
+        } else if (throttle < 0) {
+          const decel = this.carDriveSpeed > 0.5 ? 48 : 14;
+          this.carDriveSpeed = Math.max(-14, this.carDriveSpeed - decel * dt);
+        } else {
+          // 松油门自然滑行阻尼
+          const drag = 11 * dt;
+          if (Math.abs(this.carDriveSpeed) <= drag) this.carDriveSpeed = 0;
+          else this.carDriveSpeed -= Math.sign(this.carDriveSpeed) * drag;
+        }
+
+        // 转向随速度平滑响应（原地不乱转，行驶中顺滑转向）
+        const speedFactor = Math.min(1, Math.abs(this.carDriveSpeed) / 4.5);
+        const turnDir = this.carDriveSpeed >= -0.1 ? 1 : -1;
+        const steerRate = 1.85 * (1.0 - Math.min(0.42, Math.abs(this.carDriveSpeed) / 90));
+        if (moveX !== 0 && speedFactor > 0.04) {
+          this.playerYaw -= moveX * steerRate * speedFactor * turnDir * dt;
+        }
+        this.playerGroup.rotation.y = this.playerYaw;
+
+        if (Math.abs(this.carDriveSpeed) > 0.01) {
+          const targetX = this.playerGroup.position.x + Math.sin(this.playerYaw) * this.carDriveSpeed * dt;
+          const targetZ = this.playerGroup.position.z + Math.cos(this.playerYaw) * this.carDriveSpeed * dt;
+          const [rx, rz] = this.resolveCollisions(targetX, targetZ);
+          if (Math.hypot(rx - targetX, rz - targetZ) > 0.08) {
+            this.carDriveSpeed *= 0.45;
+          }
+          this.playerGroup.position.x = rx;
+          this.playerGroup.position.z = rz;
+        }
+
+        const floorY = this.getFloorHeight(this.playerGroup.position.x, this.playerGroup.position.z);
+        this.playerGroup.position.y = floorY + 0.7;
+        this.playerCarGroup.position.set(this.playerGroup.position.x, floorY, this.playerGroup.position.z);
+
+        // 车身俯仰与侧倾动态反馈
+        const accelG = (this.carDriveSpeed - prevSpeed) / Math.max(dt, 0.008);
+        const targetPitch = THREE.MathUtils.clamp(-accelG * 0.0012, -0.032, 0.035);
+        const targetRoll = THREE.MathUtils.clamp(moveX * speedFactor * 0.038, -0.045, 0.045);
+        this.carPitchVisual = THREE.MathUtils.lerp(this.carPitchVisual, targetPitch, Math.min(1, dt * 10));
+        this.carSteerVisual = THREE.MathUtils.lerp(this.carSteerVisual, targetRoll, Math.min(1, dt * 10));
+
+        this.playerCarGroup.rotation.order = 'YXZ';
+        this.playerCarGroup.rotation.set(this.carPitchVisual, this.playerYaw, this.carSteerVisual);
+
+        const kmh = Math.round(Math.abs(this.carDriveSpeed) * 3.6);
+        this.currentSpeedKmh = kmh;
+        if (this.carDriveSpeed < -0.5) {
+          this.currentGear = 'R';
+        } else if (kmh < 1) {
+          this.currentGear = 'D1';
+        } else if (kmh < 28) {
+          this.currentGear = 'D1';
+        } else if (kmh < 56) {
+          this.currentGear = 'D2';
+        } else if (kmh < 86) {
+          this.currentGear = 'D3';
+        } else if (kmh < 118) {
+          this.currentGear = 'D4';
+        } else if (kmh < 150) {
+          this.currentGear = 'D5';
+        } else {
+          this.currentGear = 'D6';
+        }
       } else {
         const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      const inVehicle = this.isDrivingTank || this.isRidingScooter;
-      const speed = this.isDrivingTank ? 16 : this.isRidingScooter ? 22 : isSprint ? 12 : 6.5;
+      const inVehicle =
+        this.isDrivingTank || this.isDrivingXiaobai || this.isDrivingCar || this.isRidingScooter;
+      const baseSpeed = this.isDrivingCar
+        ? 38
+        : this.isDrivingXiaobai
+          ? 20
+          : this.isDrivingTank
+            ? 24
+            : this.isRidingScooter
+              ? 28
+              : 7.5;
+      const speed = isSprint ? baseSpeed * 1.65 : baseSpeed;
+      this.currentSpeedKmh = isMoving ? Math.round(speed * 3.6) : 0;
+      this.currentGear = !inVehicle ? 'P' : isMoving ? (this.currentSpeedKmh > 55 ? 'D2' : 'D1') : 'N';
 
       if (isMoving) {
         const inputAngle = Math.atan2(moveX, moveZ);
@@ -797,6 +1235,22 @@ export class MiniGtaController {
         );
         this.playerTankGroup.rotation.y = this.playerYaw;
         this.playerGroup.position.y = floorY + 0.9;
+      } else if (this.isDrivingXiaobai) {
+        this.playerXiaobaiGroup.position.set(
+          this.playerGroup.position.x,
+          floorY,
+          this.playerGroup.position.z
+        );
+        this.playerXiaobaiGroup.rotation.y = this.playerYaw;
+        this.playerGroup.position.y = floorY + 0.8;
+      } else if (this.isDrivingCar) {
+        this.playerCarGroup.position.set(
+          this.playerGroup.position.x,
+          floorY,
+          this.playerGroup.position.z
+        );
+        this.playerCarGroup.rotation.y = this.playerYaw;
+        this.playerGroup.position.y = floorY + 0.7;
       } else if (this.isRidingScooter) {
         this.scooterGroup.position.set(
           this.playerGroup.position.x,

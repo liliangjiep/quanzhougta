@@ -4,10 +4,18 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createArchitecturalTextures, ArchitecturalTextures } from './ProceduralTextures';
 import { QuanzhouCompactCity } from './QuanzhouCompactCity';
+import { QuanzhouTerrainAndWater } from './QuanzhouTerrainAndWater';
+import { OsmTileWorld } from './OsmTileWorld';
+import { QuanzhouShowcaseBoulevard } from './QuanzhouShowcaseBoulevard';
+import { updateAllFacadeMaterials } from './FacadeInteriorShader';
+import { buildQuanzhouRoadSignsGroup, getQuanzhouLocationLabel } from './QuanzhouSignposts';
 import { MiniGtaController } from './MiniGtaController';
-import { GameLoopManager, GameSnapshot, HatItem } from './GameLoopManager';
+import { CharacterProfile, GameLoopManager, GameSnapshot, HatItem } from './GameLoopManager';
 
 export type CameraMode = 'gta' | 'aerial';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
@@ -21,6 +29,11 @@ export interface HudState {
   isRiding: boolean;
   isDrivingTank: boolean;
   isDrivingWarship: boolean;
+  activeVehicle: 'walk' | 'scooter' | 'xiaobai' | 'car' | 'tank' | 'warship';
+  speedKmh: number;
+  gearLabel: string;
+  locationLabel: string;
+  playerPos: { x: number; z: number };
   nearbyPrompt: string | null;
 }
 
@@ -40,6 +53,13 @@ export class QuanzhouPreviewScene {
 
   private textures: ArchitecturalTextures;
   private city: QuanzhouCompactCity;
+  private terrainWater: QuanzhouTerrainAndWater;
+  private osmWorld: OsmTileWorld;
+  private boulevard: QuanzhouShowcaseBoulevard | null = null;
+  private realLandmarksGroup = new THREE.Group();
+  private skyDome!: THREE.Mesh;
+  private physicalSky!: Sky;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private gtaController: MiniGtaController;
   public readonly gameLoop: GameLoopManager;
 
@@ -49,7 +69,7 @@ export class QuanzhouPreviewScene {
   private elapsed = 0;
   private cameraMode: CameraMode = 'gta';
   private aerialPreset: AerialPreset = 'overview';
-  private timeOfDay: TimeOfDay = 'night';
+  private timeOfDay: TimeOfDay = 'sunset';
   private cameraTween: {
     fromPos: THREE.Vector3;
     toPos: THREE.Vector3;
@@ -60,6 +80,7 @@ export class QuanzhouPreviewScene {
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private groundMesh!: THREE.Mesh;
+  private hudSyncTimer = 0;
   private nearbyPrompt: string | null = null;
   private onHudUpdate?: (hud: HudState) => void;
   private onPanelHotkey?: (panel: 'task' | 'wardrobe') => void;
@@ -81,7 +102,7 @@ export class QuanzhouPreviewScene {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    this.camera = new THREE.PerspectiveCamera(50, width / height, 0.3, 1800);
+    this.camera = new THREE.PerspectiveCamera(60, width / height, 0.3, 14000);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -89,14 +110,20 @@ export class QuanzhouPreviewScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.94;
+
+    // 接入 RoomEnvironment IBL 环境光贴图，提升金属、水面与建筑材质写实质感
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
     // 确保挂载前清空旧 canvas，避免 HMR / StrictMode 残留黑画布遮挡视口
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.62, 0.4, 0.78);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.25, 0.35, 0.9);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -111,15 +138,66 @@ export class QuanzhouPreviewScene {
     this.setupLightsAndGround();
 
     this.city = new QuanzhouCompactCity(this.textures);
-    this.scene.add(this.city.group);
+
+    // 1. 严格 1:1 真实泉州 DEM 山体地形 + 104 块水系 + 74 块公园 + 30 块公共广场
+    this.terrainWater = new QuanzhouTerrainAndWater(this.textures);
+    this.scene.add(this.terrainWater.group);
+
+    // 2. 14km × 10km 1:1 真实泉州 OSM 流式瓦片世界（贴图建筑 + 屋顶 + 路网标线 + 路灯行道树）
+    this.osmWorld = new OsmTileWorld(this.textures, (x, z) =>
+      this.terrainWater.getElevationAt(x, z)
+    );
+    this.osmWorld.setExclusionZones([
+      { x: 0, z: 0, r: 22 },
+      { x: -363.5, z: -200.4, r: 26 },
+      { x: -545.2, z: -200.4, r: 28 },
+      { x: -454, z: -210, r: 58 },
+      { x: 343.3, z: 489.8, r: 30 },
+      { x: 525, z: 479, r: 28 },
+      { x: 30.3, z: 1224.5, r: 36 },
+      { x: 1480, z: 1480, r: 50 },
+      { x: 5320, z: 2590, r: 145 },
+      { x: 5490, z: 2590, r: 145 },
+      { x: 5660, z: 2590, r: 145 },
+      { x: 5830, z: 2590, r: 145 },
+      { x: 5990, z: 2590, r: 145 },
+      { x: 5960, z: 2660, r: 48 },
+      { x: 6088, z: 2649.4, r: 55 },
+      { x: 8814, z: -4274.7, r: 65 },
+    ]);
+    this.scene.add(this.osmWorld.group, this.realLandmarksGroup);
 
     this.gameLoop = new GameLoopManager(() => this.emitHud());
 
     this.gtaController = new MiniGtaController(() => {
       this.gameLoop.handleCollisionImpact();
     });
-    this.gtaController.setColliders(this.city.colliders);
+    this.gtaController.setElevationSampler((x, z) => this.terrainWater.getElevationAt(x, z));
+    const initSnap = this.gameLoop.getSnapshot();
+    this.gtaController.applyProfileAppearance(
+      initSnap.profile.skinColor,
+      initSnap.profile.hairColor,
+      initSnap.profile.shirtColor,
+      initSnap.profile.pantsColor,
+      initSnap.currentHat
+    );
     this.scene.add(this.gtaController.group);
+
+    void Promise.all([this.terrainWater.init(), this.osmWorld.init()]).then(() => {
+      this.boulevard = new QuanzhouShowcaseBoulevard(this.textures, (x, z) =>
+        this.terrainWater.getElevationAt(x, z)
+      );
+      this.scene.add(this.boulevard.group);
+      this.gtaController.setColliders(this.boulevard.colliders);
+
+      this.setTimeOfDay(this.timeOfDay);
+      this.mountRealLandmarks();
+      this.realLandmarksGroup.add(
+        buildQuanzhouRoadSignsGroup((x, z) => this.terrainWater.getElevationAt(x, z))
+      );
+      // 默认开局直接停在东海滨海 CBD 景观大道驾驶闽C橙色超跑，呈现晚霞+春笋玻璃塔+湿润反光马路高画质视野
+      this.enterCbdDriveShowcase();
+    });
 
     this.setCameraMode('gta');
 
@@ -149,8 +227,9 @@ export class QuanzhouPreviewScene {
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
 
+    this.textures.grassLawnMap.repeat.set(320, 260);
     this.groundMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(1800, 1800),
+      new THREE.PlaneGeometry(18000, 14000),
       new THREE.MeshStandardMaterial({
         map: this.textures.grassLawnMap,
         color: 0x162235,
@@ -158,49 +237,204 @@ export class QuanzhouPreviewScene {
       })
     );
     this.groundMesh.rotation.x = -Math.PI / 2;
-    this.groundMesh.position.y = -0.08;
+    this.groundMesh.position.set(3500, -0.35, 500);
     this.groundMesh.receiveShadow = true;
     this.scene.add(this.groundMesh);
+
+    // 夜景星空兜底球 + 物理大气散射 Sky（白天/黄金晚霞实时渲染与环境反射）
+    this.skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(4800, 24, 16),
+      new THREE.MeshBasicMaterial({ color: 0x0b1633, side: THREE.BackSide, fog: false })
+    );
+    this.skyDome.visible = false;
+    this.scene.add(this.skyDome);
+
+    this.physicalSky = new Sky();
+    this.physicalSky.scale.setScalar(9000);
+    const skyUniforms = this.physicalSky.material.uniforms;
+    skyUniforms['turbidity'].value = 8.5;
+    skyUniforms['rayleigh'].value = 2.5;
+    skyUniforms['mieCoefficient'].value = 0.005;
+    skyUniforms['mieDirectionalG'].value = 0.82;
+    this.scene.add(this.physicalSky);
+  }
+
+  private updatePhysicalSkyAndEnv(elevationDeg: number, azimuthDeg: number, turbidity: number, rayleigh: number) {
+    const phi = THREE.MathUtils.degToRad(90 - elevationDeg);
+    const theta = THREE.MathUtils.degToRad(azimuthDeg);
+    const sunVec = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+
+    const u = this.physicalSky.material.uniforms;
+    u['turbidity'].value = turbidity;
+    u['rayleigh'].value = rayleigh;
+    u['sunPosition'].value.copy(sunVec);
+
+    // 实时将物理天空烘焙为全局 PMREM 环境反射贴图，使玻璃幕墙、湿路面与跑车车漆反射完全统一
+    const envScene = new THREE.Scene();
+    const envSky = new Sky();
+    envSky.scale.setScalar(100);
+    envSky.material.uniforms['turbidity'].value = turbidity;
+    envSky.material.uniforms['rayleigh'].value = rayleigh;
+    envSky.material.uniforms['mieCoefficient'].value = 0.005;
+    envSky.material.uniforms['mieDirectionalG'].value = 0.82;
+    envSky.material.uniforms['sunPosition'].value.copy(sunVec);
+    envScene.add(envSky);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const rt = pmrem.fromScene(envScene, 0.02);
+    if (this.envRenderTarget) this.envRenderTarget.dispose();
+    this.envRenderTarget = rt;
+    this.scene.environment = rt.texture;
+    this.scene.environmentIntensity = 1.15;
+    pmrem.dispose();
+    envSky.geometry.dispose();
+    envSky.material.dispose();
+  }
+
+  private mountRealLandmarks() {
+    const loader = new GLTFLoader();
+    const placeGlb = (url: string, x: number, z: number, rotY = 0, yOff = 0) => {
+      void loader.loadAsync(url).then((gltf) => {
+        const model = gltf.scene;
+        const y = this.terrainWater.getElevationAt(x, z) + yOff;
+        model.position.set(x, y, z);
+        model.rotation.y = rotY;
+        model.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+          }
+        });
+        this.realLandmarksGroup.add(model);
+      }).catch(() => {});
+    };
+
+    placeGlb('/models/bell-tower.glb', 0, 0, 0);
+    placeGlb('/models/east-pagoda.glb', -363.5, -200.4, 0);
+    placeGlb('/models/west-pagoda.glb', -545.2, -200.4, 0);
+    placeGlb('/models/kaiyuan-gate.glb', -454, -145, 0);
+    placeGlb('/models/kaiyuan-hall.glb', -454, -275, 0);
+    placeGlb('/models/qingjing-mosque.glb', 343.3, 489.8, 0);
+    placeGlb('/models/guanyue-temple.glb', 525, 479, 0);
+    placeGlb('/models/tianhou-palace.glb', 30.3, 1224.5, 0);
+    placeGlb('/models/luoyang-bridge.glb', 8814, -4274.7, 0.35);
+    placeGlb('/models/mall-plaza.glb', 1480, 1480, 0);
+    placeGlb('/models/mall-plaza.glb', 5960, 2660, 0.2);
+    placeGlb('/models/bridge.glb', 3109.6, 2293.2, 0.55);
+    placeGlb('/models/warship.glb', 3750, 2580, 0.25, -0.15);
+
+    // 东海泰禾摩天轮（真实经纬度位置 + 夜景霓虹灯环）
+    void loader.loadAsync('/models/ferris-wheel.glb').then((gltf) => {
+      const wheel = gltf.scene;
+      const y = this.terrainWater.getElevationAt(6088, 2649.4);
+      wheel.position.set(6088, y, 2649.4);
+      wheel.rotation.y = -0.35;
+      const ringGroup = new THREE.Group();
+      ringGroup.position.set(0, 35.2, 0);
+      const neonPink = new THREE.MeshStandardMaterial({ color: 0xff4ecd, emissive: 0xff4ecd, emissiveIntensity: 2.2 });
+      const neonBlue = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.0 });
+      for (const zOff of [-2.4, 2.4]) {
+        const r1 = new THREE.Mesh(new THREE.TorusGeometry(26.4, 0.36, 8, 64), neonPink);
+        r1.position.z = zOff;
+        const r2 = new THREE.Mesh(new THREE.TorusGeometry(20.5, 0.25, 8, 48), neonBlue);
+        r2.position.z = zOff * 0.85;
+        ringGroup.add(r1, r2);
+      }
+      wheel.add(ringGroup);
+      this.realLandmarksGroup.add(wheel);
+    }).catch(() => {});
   }
 
   setTimeOfDay(time: TimeOfDay) {
     this.timeOfDay = time;
     this.city.setTimeOfDay(time);
+    this.terrainWater.setTimeOfDay(time);
+    this.osmWorld.setTimeOfDay(time);
+    this.boulevard?.setTimeOfDay(time);
+    updateAllFacadeMaterials(time, this.elapsed);
     const groundMat = this.groundMesh.material as THREE.MeshStandardMaterial;
+    const skyMat = this.skyDome.material as THREE.MeshBasicMaterial;
 
     if (time === 'day') {
-      this.scene.fog = new THREE.FogExp2(0xdbeafe, 0.00065);
+      this.physicalSky.visible = true;
+      this.skyDome.visible = false;
+      this.updatePhysicalSkyAndEnv(42, 145, 4.5, 1.6);
+      this.renderer.toneMappingExposure = 0.98;
+      this.scene.fog = new THREE.FogExp2(0xcbdceb, 0.00026);
       this.hemiLight.intensity = 1.05;
       this.hemiLight.color.setHex(0xe0f2fe);
-      this.sunLight.intensity = 2.1;
-      this.sunLight.color.setHex(0xfff5e4);
-      this.sunLight.position.set(110, 160, 80);
+      this.sunLight.intensity = 2.3;
+      this.sunLight.color.setHex(0xfff7ed);
+      this.sunLight.position.set(140, 180, 90);
       groundMat.color.setHex(0x74a36e);
-      this.bloomPass.strength = 0.08;
+      this.bloomPass.strength = 0.1;
     } else if (time === 'sunset') {
-      this.scene.fog = new THREE.FogExp2(0x7c2d12, 0.00095);
-      this.hemiLight.intensity = 0.78;
-      this.hemiLight.color.setHex(0xfdba74);
+      this.physicalSky.visible = true;
+      this.skyDome.visible = false;
+      // 太阳移至侧后偏左低仰角 (elevation 3.2°, azimuth 8°)，使面向 +X (azimuth 90°) 的镜头呈现柔和暖金杏色晚霞而非刺眼泛白太阳核！
+      this.updatePhysicalSkyAndEnv(3.2, 8, 9.2, 2.75);
+      this.renderer.toneMappingExposure = 0.88;
+      this.scene.fog = new THREE.FogExp2(0xd6a98a, 0.00036);
+      this.hemiLight.intensity = 0.88;
+      this.hemiLight.color.setHex(0xfed7aa);
       this.sunLight.intensity = 1.9;
-      this.sunLight.color.setHex(0xfb923c);
-      this.sunLight.position.set(-140, 48, 70);
+      this.sunLight.color.setHex(0xf97316);
+      this.sunLight.position.set(45, 42, 165);
       groundMat.color.setHex(0x47553b);
-      this.bloomPass.strength = 0.36;
+      this.bloomPass.strength = 0.13;
     } else {
-      this.scene.fog = new THREE.FogExp2(0x070e20, 0.0011);
+      this.physicalSky.visible = false;
+      this.skyDome.visible = true;
+      this.renderer.toneMappingExposure = 0.96;
+      this.scene.background = new THREE.Color(0x0b1633);
+      skyMat.color.setHex(0x0b1633);
+      this.scene.environmentIntensity = 0.48;
+      this.scene.fog = new THREE.FogExp2(0x0b1633, 0.00045);
       this.hemiLight.intensity = 0.72;
       this.hemiLight.color.setHex(0x4f6db8);
       this.sunLight.intensity = 0.65;
       this.sunLight.color.setHex(0x9ec5ff);
       this.sunLight.position.set(80, 140, 60);
       groundMat.color.setHex(0x162235);
-      this.bloomPass.strength = 0.62;
+      this.bloomPass.strength = 0.48;
     }
+    this.emitHud();
+  }
+
+  /**
+   * 一键进入东海 CBD 滨海大道超跑视角（1:1 复刻参考视频：晚霞 + 湿沥青实时高楼倒影 + 龙门架绿牌 + 春笋肋柱塔 + 曲面超跑追尾）
+   */
+  public enterCbdDriveShowcase() {
+    if (this.timeOfDay !== 'sunset') {
+      this.setTimeOfDay('sunset');
+    }
+    const sx = 5496;
+    const sz = 2592.4;
+    const sy = this.terrainWater.getElevationAt(sx, sz) + 0.22;
+    this.gtaController.playerGroup.position.set(sx, sy, sz);
+    if (this.gtaController.activeVehicle !== 'car') {
+      this.gtaController.summonVehicle('car');
+    }
+    this.gtaController.setYaw(Math.PI / 2);
+    this.cameraMode = 'gta';
+    this.cameraTween = null;
+    this.controls.minDistance = 3.5;
+    this.controls.maxDistance = 16;
+    // 贴地微仰角电影感追尾机位（完整拍入超跑尾部、湿路面高楼倒影、跨路绿牌与 156m 春笋塔全貌）
+    this.camera.fov = 58;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(sx - 5.35, sy + 1.64, sz);
+    this.controls.target.set(sx + 5.0, sy + 1.38, sz);
+    this.controls.update();
+    this.osmWorld.updateAround(sx, sz, 2);
+    this.gtaController.setExtraColliders(this.osmWorld.activeColliders);
     this.emitHud();
   }
 
   private emitHud() {
     const snap = this.gameLoop.getSnapshot();
+    const p = this.gtaController.playerGroup.position;
+    const elev = this.terrainWater.getElevationAt(p.x, p.z);
     this.city.setDeliveryTarget(snap.activeOrder ? snap.activeOrder.targetPos : null);
     this.onHudUpdate?.({
       snapshot: snap,
@@ -210,8 +444,58 @@ export class QuanzhouPreviewScene {
       isRiding: this.gtaController.isRidingScooter,
       isDrivingTank: this.gtaController.isDrivingTank,
       isDrivingWarship: this.gtaController.isDrivingWarship,
+      activeVehicle: this.gtaController.activeVehicle,
+      speedKmh: this.gtaController.currentSpeedKmh,
+      gearLabel: this.gtaController.currentGear,
+      locationLabel: getQuanzhouLocationLabel(p.x, p.z, elev),
+      playerPos: { x: p.x, z: p.z },
       nearbyPrompt: this.nearbyPrompt,
     });
+  }
+
+  public summonVehicle(kind: 'walk' | 'scooter' | 'xiaobai' | 'car' | 'tank' | 'warship') {
+    const active = this.gtaController.summonVehicle(kind);
+    if (this.cameraMode !== 'gta') {
+      this.cameraMode = 'gta';
+      this.cameraTween = null;
+    }
+    const p = this.gtaController.playerGroup.position;
+    this.controls.target.set(p.x, p.y + 1.6, p.z);
+    if (active === 'warship') {
+      this.controls.minDistance = 24;
+      this.controls.maxDistance = 90;
+      this.camera.position.set(p.x - 42, 22, p.z + 36);
+    } else {
+      this.controls.minDistance = 4;
+      this.controls.maxDistance = 18;
+      this.camera.position.set(p.x + 2, p.y + 4.2, p.z - 9);
+    }
+    this.emitHud();
+  }
+
+  public applyProfile(next: Partial<CharacterProfile>) {
+    this.gameLoop.setProfile(next);
+    const snap = this.gameLoop.getSnapshot();
+    this.gtaController.applyProfileAppearance(
+      snap.profile.skinColor,
+      snap.profile.hairColor,
+      snap.profile.shirtColor,
+      snap.profile.pantsColor,
+      snap.currentHat
+    );
+  }
+
+  public photoLandmark() {
+    const p = this.gtaController.playerGroup.position;
+    return this.gameLoop.photoLandmark(p.x, p.z);
+  }
+
+  public spinWheel() {
+    return this.gameLoop.spinWheel();
+  }
+
+  public goFishing() {
+    return this.gameLoop.goFishing();
   }
 
   setCameraMode(mode: CameraMode) {
@@ -272,11 +556,11 @@ export class QuanzhouPreviewScene {
     this.controls.maxDistance = 420;
 
     const presets: Record<AerialPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
-      overview: { pos: [-125, 72, 20], target: [10, 16, 150] },
-      kaiyuan: { pos: [-26, 52, 24], target: [-71, 16, -66] },
-      weststreet: { pos: [14, 24, -18], target: [58, 6, -50] },
-      bridge: { pos: [85, 38, 128], target: [-8, 22, 220] },
-      ferris: { pos: [45, 42, 265], target: [115, 28, 365] },
+      overview: { pos: [-260, 260, 420], target: [0, 10, -100] },
+      kaiyuan: { pos: [-260, 95, -20], target: [-454, 18, -200] },
+      weststreet: { pos: [-90, 48, 35], target: [-242, 8, -45] },
+      bridge: { pos: [2860, 120, 2060], target: [3110, 12, 2293] },
+      ferris: { pos: [5910, 95, 2470], target: [6088, 30, 2649] },
     };
     const p = presets[preset];
     this.cameraTween = {
@@ -408,6 +692,8 @@ export class QuanzhouPreviewScene {
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     this.keys.add(e.code);
     if (e.code === 'KeyV') {
       this.keys.clear();
@@ -467,11 +753,21 @@ export class QuanzhouPreviewScene {
     if (this.cameraMode === 'gta') {
       const moved = this.gtaController.playerGroup.position.clone().sub(prevPos);
       this.camera.position.add(moved);
+      const isCar = this.gtaController.activeVehicle === 'car';
+      const targetYOffset = isCar ? 0.65 : 1.5;
       this.controls.target.set(
         this.gtaController.playerGroup.position.x,
-        this.gtaController.playerGroup.position.y + 1.6,
+        this.gtaController.playerGroup.position.y + targetYOffset,
         this.gtaController.playerGroup.position.z
       );
+      if (isCar) {
+        // 高速行驶动态拉伸镜头 FOV 增强速度冲击感
+        const targetFov = 58 + Math.min(7, this.gtaController.currentSpeedKmh * 0.042);
+        if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+          this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 6));
+          this.camera.updateProjectionMatrix();
+        }
+      }
     }
 
     const p = this.gtaController.playerGroup.position;
@@ -479,9 +775,26 @@ export class QuanzhouPreviewScene {
     this.gameLoop.update(dt);
     this.updateNearbyPrompt();
 
+    const streamFocus = this.cameraMode === 'aerial' ? this.controls.target : p;
+    this.skyDome.position.set(streamFocus.x, 0, streamFocus.z);
+    this.physicalSky.position.set(streamFocus.x, 0, streamFocus.z);
+    this.osmWorld.updateAround(streamFocus.x, streamFocus.z, 2);
+    this.gtaController.setExtraColliders(this.osmWorld.activeColliders);
+    this.terrainWater.update(dt);
+    this.boulevard?.update(dt);
+    updateAllFacadeMaterials(this.timeOfDay, this.elapsed);
+
     this.city.update(dt, this.elapsed, this.camera.position);
     this.controls.update();
+    // 实时更新东海滨海大道湿沥青平面镜面反射（高楼、绿树、跨路绿牌与迎面来车大灯真实倒影）
+    this.boulevard?.wetReflector.renderReflection(this.renderer, this.scene, this.camera);
     this.composer.render();
+
+    this.hudSyncTimer += dt;
+    if (this.hudSyncTimer >= 0.2) {
+      this.hudSyncTimer = 0;
+      this.emitHud();
+    }
   };
 
   dispose() {
@@ -493,6 +806,10 @@ export class QuanzhouPreviewScene {
     window.removeEventListener('contextmenu', this.onClearKeys);
     document.removeEventListener('visibilitychange', this.onClearKeys);
     this.controls.dispose();
+    this.boulevard?.dispose();
+    if (this.envRenderTarget) this.envRenderTarget.dispose();
+    this.terrainWater.dispose();
+    this.osmWorld.dispose();
     this.textures.dispose();
     this.composer.dispose();
     this.renderer.dispose();
