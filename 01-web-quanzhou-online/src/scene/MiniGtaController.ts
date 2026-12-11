@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ColliderBox } from './SampleBlockBuilder';
 import type { HatItem } from './GameLoopManager';
 import type { TrafficSignalSystem } from './TrafficSignalSystem';
+import type { ElevatedDeckPlatform } from './HousingAndPropertySystem';
 
 interface TrafficCar {
   group: THREE.Group;
@@ -77,6 +78,7 @@ export class MiniGtaController {
 
   private colliders: ColliderBox[] = [];
   private extraColliders: ColliderBox[] = [];
+  private elevatedDecks: ElevatedDeckPlatform[] = [];
   private elevationSampler: (x: number, z: number) => number = () => 0;
   private onImpact?: () => void;
   private velocityY = 0;
@@ -189,6 +191,10 @@ export class MiniGtaController {
 
   setExtraColliders(colliders: ColliderBox[]) {
     this.extraColliders = colliders;
+  }
+
+  setElevatedDecks(decks: ElevatedDeckPlatform[]) {
+    this.elevatedDecks = decks;
   }
 
   setElevationSampler(fn: (x: number, z: number) => number) {
@@ -1024,11 +1030,34 @@ export class MiniGtaController {
   }
 
   /**
-   * 精确地面高度计算（直接采样真实 14km×10km 泉州海拔 DEM）
+   * 精确地面高度计算（支持 86m/52m 高空豪宅玻璃观景露台、泉州湾跨海大桥引坡与主桥面、以及 14×10km DEM 海拔）
    */
   public getFloorHeight(x: number, z: number): number {
+    // 1. 高空海景豪宅悬挑露台检测（当角色身处高空露台层时，稳稳托住角色漫步）
+    const curY = this.playerGroup.position.y;
+    for (const dk of this.elevatedDecks) {
+      if (
+        curY >= dk.surfaceY - 3.5 &&
+        x >= dk.minX - 0.8 &&
+        x <= dk.maxX + 0.8 &&
+        z >= dk.minZ - 0.8 &&
+        z <= dk.maxZ + 0.8
+      ) {
+        return dk.surfaceY;
+      }
+    }
+
+    // 2. 泉州湾跨海大桥（挂载中心 x=6315, z=2590：西侧 6155..6215 引桥缓坡，6215..6475 为 9.58m 跨海主桥面）
+    if (x > 6155 && x <= 6475 && Math.abs(z - 2590) <= 11.2) {
+      if (x < 6215) {
+        const t = (x - 6155) / 60.0;
+        return 1.22 + t * (9.58 - 1.22);
+      }
+      return 9.58;
+    }
+
     const base = this.elevationSampler(x, z);
-    if (x >= 5250 && x <= 6120 && Math.abs(z - 2590) <= 16.5) {
+    if (x >= 5235 && x <= 6155 && Math.abs(z - 2590) <= 16.5) {
       return base + 0.22;
     }
     return base;
@@ -1059,6 +1088,16 @@ export class MiniGtaController {
 
     if (collided) {
       this.onImpact?.();
+    }
+
+    // 若玩家正处于高空海景豪宅露台，钢化玻璃护栏自动提供安全边界防止坠落
+    const curY = this.playerGroup.position.y;
+    for (const dk of this.elevatedDecks) {
+      if (curY >= dk.surfaceY - 2.0 && Math.abs(x - (dk.minX + dk.maxX) * 0.5) < 25 && Math.abs(z - (dk.minZ + dk.maxZ) * 0.5) < 25) {
+        x = THREE.MathUtils.clamp(x, dk.minX, dk.maxX);
+        z = THREE.MathUtils.clamp(z, dk.minZ, dk.maxZ);
+        break;
+      }
     }
 
     return [THREE.MathUtils.clamp(x, -3480, 10480), THREE.MathUtils.clamp(z, -4480, 5480)];

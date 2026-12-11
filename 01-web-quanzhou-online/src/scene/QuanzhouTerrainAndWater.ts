@@ -123,16 +123,18 @@ export class QuanzhouTerrainAndWater {
       const res = await fetch('/data/quanzhou-dem.json');
       if (!res.ok) return;
       const dem = (await res.json()) as DemPayload;
-      // 将东海 CBD 滨海景观大道与摩天轮沿海平原 (X: 4850..6500, Z: 2150..3000) 整平至滨海海拔 1.0m，确保双向四车道与两侧高楼区 100% 平坦无斜坡穿模
+      // 东海 CBD 滨海平原 (5100..6160) 整平至海拔 1.0m，向东入海口 (6160..6950) 下沉为 -1.4m 海床以容纳泉州湾跨海大桥海面航道
       for (let iz = 0; iz < dem.rows; iz++) {
         const wz = dem.minZ + iz * dem.step;
         for (let ix = 0; ix < dem.cols; ix++) {
           const wx = dem.minX + ix * dem.step;
-          if (wx >= 4850 && wx <= 6500 && wz >= 2150 && wz <= 3000) {
-            if (wx >= 5100 && wx <= 6300 && wz >= 2350 && wz <= 2820) {
+          if (wx > 6160 && wx <= 6950 && wz >= 2150 && wz <= 3150) {
+            dem.heights[iz * dem.cols + ix] = -1.4;
+          } else if (wx >= 4850 && wx <= 6160 && wz >= 2150 && wz <= 3000) {
+            if (wx >= 5100 && wz >= 2350 && wz <= 2820) {
               dem.heights[iz * dem.cols + ix] = 1.0;
             } else {
-              const dxEdge = Math.min(wx - 4850, 6500 - wx);
+              const dxEdge = wx - 4850;
               const dzEdge = Math.min(wz - 2150, 3000 - wz);
               const blend = Math.min(1, Math.min(dxEdge, dzEdge) / 250);
               const orig = dem.heights[iz * dem.cols + ix] ?? 0;
@@ -185,6 +187,13 @@ export class QuanzhouTerrainAndWater {
       mesh.position.set(cx, 0, cz);
       mesh.receiveShadow = true;
       this.group.add(mesh);
+
+      // 泉州湾入海口波光海面（完整承接泉州湾跨海大桥双塔主跨）
+      const baySeaGeo = new THREE.PlaneGeometry(880, 1060);
+      baySeaGeo.rotateX(-Math.PI / 2);
+      const baySea = new THREE.Mesh(baySeaGeo, this.waterMat);
+      baySea.position.set(6575, 0.16, 2620);
+      this.group.add(baySea);
     } catch {
       // 忽略 DEM 加载失败
     }

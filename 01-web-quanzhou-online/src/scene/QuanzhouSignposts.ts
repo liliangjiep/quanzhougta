@@ -28,7 +28,9 @@ export const QUANZHOU_ROAD_SIGNS: RoadSignConfig[] = [
  * 根据实时世界坐标返回当前所处泉州真实区县与街道名称
  */
 export function getQuanzhouLocationLabel(x: number, z: number, elev: number): string {
+  if (x > 6150 && x <= 6520 && Math.abs(z - 2590) < 160) return '泉州湾 · 泉州湾跨海大桥';
   if (x >= 5200 && x <= 6200 && Math.abs(z - 2595) < 220) return '丰泽区 · 东海滨海CBD大道';
+  if (Math.hypot(x + 920, z + 2680) < 260) return '清源山 · 宋代老君岩造像';
   if (z < -650 && elev > 35) return '清源山 · 国家风景名胜区';
   if (x > 1200 && z > 1500 && z < 3800 && elev < 1.5 && Math.hypot(x - 6088, z - 2649) > 350) {
     return '晋江下游 / 泉州湾水域';

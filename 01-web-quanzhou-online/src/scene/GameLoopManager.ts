@@ -4,6 +4,7 @@ import {
   RideOffer,
 } from './NavigationAndRideSystem';
 import type { StreetSiteSpot } from './StreetStoresAndPerformers';
+import { PropertyListing, QUANZHOU_PROPERTIES } from './HousingAndPropertySystem';
 
 export interface CarPaintItem {
   id: string;
@@ -81,6 +82,7 @@ export interface GameSnapshot {
   unlockedHats: string[];
   unlockedCarPaints: string[];
   unlockedLandmarks: string[];
+  ownedProperties: string[];
   currentOutfit: string;
   currentHat: HatItem['id'];
   currentCarPaint: string;
@@ -111,6 +113,9 @@ export const LANDMARK_STAMPS: LandmarkStamp[] = [
   { id: 'puxi_wanda', name: '浦西万达广场', area: '丰泽区·江滨北路', desc: '泉州现代核心商圈与城市天际线', x: 1480, z: 1480, reward: 80 },
   { id: 'jinjiang_bridge', name: '晋江大桥', area: '丰泽区·晋江下游', desc: '跨越晋江的标志性现代斜拉大桥', x: 3110, z: 2293, reward: 100 },
   { id: 'donghai_ferris', name: '东海摩天轮', area: '丰泽区·东海泰禾', desc: '泉州之眼，俯瞰泉州湾夜景的浪漫地标', x: 6088, z: 2649, reward: 120 },
+  { id: 'quanzhou_bay_bridge', name: '泉州湾跨海大桥', area: '泉州湾·东海入海口', desc: '双塔斜拉跨海巨龙，东海大道直通海湾天际', x: 6350, z: 2590, reward: 140 },
+  { id: 'xunpu_oyster', name: '蟳埔民俗村·蚝壳厝', area: '丰泽区·蟳埔渔村', desc: '千年出砖入蚝奇观与国家级非遗簪花围发源地', x: 7330, z: 2204, reward: 130 },
+  { id: 'laojun_rock', name: '清源山·老君岩', area: '丰泽区·清源山麓', desc: '中国现存最大宋代道教花岗岩石雕造像', x: -920, z: -2680, reward: 140 },
   { id: 'luoyang_bridge', name: '洛阳古桥', area: '洛江区·洛阳江', desc: '北宋蔡襄主持建造的跨海梁式大石桥', x: 8814, z: -4275, reward: 150 },
 ];
 
@@ -207,6 +212,8 @@ export class GameLoopManager {
   private unlockedHats = new Set<string>(['none']);
   private unlockedCarPaints = new Set<string>(['lava_orange']);
   private unlockedLandmarks = new Set<string>();
+  private ownedProperties = new Set<string>();
+  private rentTimer = 0;
   private currentOutfit = 'red';
   private currentHat: HatItem['id'] = 'none';
   private currentCarPaint = 'lava_orange';
@@ -238,6 +245,7 @@ export class GameLoopManager {
       if (Array.isArray(d.unlockedHats)) this.unlockedHats = new Set(d.unlockedHats);
       if (Array.isArray(d.unlockedCarPaints)) this.unlockedCarPaints = new Set(d.unlockedCarPaints);
       if (Array.isArray(d.unlockedLandmarks)) this.unlockedLandmarks = new Set(d.unlockedLandmarks);
+      if (Array.isArray(d.ownedProperties)) this.ownedProperties = new Set(d.ownedProperties);
       if (typeof d.currentOutfit === 'string') this.currentOutfit = d.currentOutfit;
       if (typeof d.currentHat === 'string') this.currentHat = d.currentHat as HatItem['id'];
       if (typeof d.currentCarPaint === 'string') this.currentCarPaint = d.currentCarPaint;
@@ -262,6 +270,7 @@ export class GameLoopManager {
           unlockedHats: Array.from(this.unlockedHats),
           unlockedCarPaints: Array.from(this.unlockedCarPaints),
           unlockedLandmarks: Array.from(this.unlockedLandmarks),
+          ownedProperties: Array.from(this.ownedProperties),
           currentOutfit: this.currentOutfit,
           currentHat: this.currentHat,
           currentCarPaint: this.currentCarPaint,
@@ -291,6 +300,7 @@ export class GameLoopManager {
       unlockedHats: Array.from(this.unlockedHats),
       unlockedCarPaints: Array.from(this.unlockedCarPaints),
       unlockedLandmarks: Array.from(this.unlockedLandmarks),
+      ownedProperties: Array.from(this.ownedProperties),
       currentOutfit: this.currentOutfit,
       currentHat: this.currentHat,
       currentCarPaint: this.currentCarPaint,
@@ -487,6 +497,35 @@ export class GameLoopManager {
     return true;
   }
 
+  buyProperty(prop: PropertyListing): boolean {
+    if (this.ownedProperties.has(prop.id)) {
+      return true;
+    }
+    if (this.coins < prop.price) {
+      this.showToast(`闽南币不足！购置「${prop.name}」还需 ${prop.price - this.coins} 币`);
+      return false;
+    }
+    this.coins -= prop.price;
+    this.ownedProperties.add(prop.id);
+    this.xp += 80;
+    this.showToast(`🏠 恭喜置业成功！已购入「${prop.name}」，享受每分钟租金收益！`, 4.2);
+    this.emit();
+    return true;
+  }
+
+  rewardTimeTrialFinish(timeMs: number, isRecord: boolean, rewardCoins: number) {
+    this.coins += rewardCoins;
+    this.xp += 60;
+    const secStr = (timeMs / 1000).toFixed(2);
+    this.showToast(
+      isRecord
+        ? `🏆 冲线新纪录 ${secStr}s！赢取滨海跨海赛奖金 +${rewardCoins} 闽南币！`
+        : `🏁 跨海计时赛完赛 ${secStr}s！获得完赛奖金 +${rewardCoins} 闽南币！`,
+      4.5
+    );
+    this.emit();
+  }
+
   checkDeliveryArrival(px: number, pz: number): boolean {
     if (!this.activeOrder) return false;
     const t = this.activeOrder.targetPos;
@@ -654,6 +693,22 @@ export class GameLoopManager {
     }
     if (this.activeRide) {
       this.activeRide.elapsedSec += dt;
+    }
+    if (this.ownedProperties.size > 0) {
+      this.rentTimer += dt;
+      if (this.rentTimer >= 60) {
+        this.rentTimer = 0;
+        let totalRent = 0;
+        for (const p of QUANZHOU_PROPERTIES) {
+          if (this.ownedProperties.has(p.id)) totalRent += p.rentPerMin;
+        }
+        if (totalRent > 0) {
+          this.coins += totalRent;
+          this.showToast(`🏠 名下泉州房产到账租金收益 +${totalRent} 闽南币！`, 2.8);
+          this.saveProgress();
+          dirty = true;
+        }
+      }
     }
     if (this.activeOrder) {
       const prevSec = Math.ceil(this.activeOrder.timeLeft);

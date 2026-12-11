@@ -6,6 +6,7 @@ import {
   OUTFIT_CATALOG,
 } from './scene/GameLoopManager';
 import { QUANZHOU_RIDE_OFFERS } from './scene/NavigationAndRideSystem';
+import { QUANZHOU_PROPERTIES } from './scene/HousingAndPropertySystem';
 import {
   AerialPreset,
   HudState,
@@ -13,8 +14,9 @@ import {
 } from './scene/QuanzhouPreviewScene';
 import { MiniMapRadar } from './components/MiniMapRadar';
 import { CharacterCreatorModal } from './components/CharacterCreatorModal';
+import { MobileTouchControls } from './components/MobileTouchControls';
 
-type PanelKind = 'none' | 'task' | 'wardrobe' | 'stamps' | 'garage' | 'creator' | 'ride';
+type PanelKind = 'none' | 'task' | 'wardrobe' | 'stamps' | 'garage' | 'creator' | 'ride' | 'housing';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -26,6 +28,10 @@ export default function App() {
   const [hideUi, setHideUi] = useState(false);
   // 默认折叠为清爽单行顶栏，避免大块黑面板遮挡天际线（点「全城菜单」或按 Tab 展开完整面板）
   const [hudCollapsed, setHudCollapsed] = useState(true);
+  const [showTouchPad, setShowTouchPad] = useState(() =>
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 860)
+  );
 
   useEffect(() => {
     const onTab = (e: KeyboardEvent) => {
@@ -138,12 +144,12 @@ export default function App() {
               zIndex: 15,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: hudCollapsed ? 0 : 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginBottom: hudCollapsed ? 0 : 6 }}>
               <span style={{ fontSize: 12, fontWeight: 700 }}>
                 {snap.profile.name} <span style={{ color: '#38bdf8', fontSize: 10 }}>Lv.{snap.level}</span>
               </span>
               <span style={{ color: '#fbbf24', fontWeight: 700, fontSize: 11 }}>{snap.coins}币</span>
-              <span style={{ color: '#99f6e4', fontSize: 11 }}>📍 {hud.locationLabel}</span>
+              <span style={{ color: '#99f6e4', fontSize: 10.5 }}>📍{hud.locationLabel}</span>
               {hudCollapsed && (
                 <>
                   <button
@@ -157,6 +163,22 @@ export default function App() {
                     style={compactBtnStyle('#059669')}
                   >
                     🚕顺风车(T)
+                  </button>
+                  <button
+                    onClick={() =>
+                      hud.timeTrial.active
+                        ? sceneRef.current?.cancelCoastalTimeTrial()
+                        : sceneRef.current?.startCoastalTimeTrial()
+                    }
+                    style={compactBtnStyle('#d97706')}
+                  >
+                    {hud.timeTrial.active ? '⏹️退赛' : '🏁计时赛'}
+                  </button>
+                  <button
+                    onClick={() => setOpenPanel(openPanel === 'housing' ? 'none' : 'housing')}
+                    style={compactBtnStyle('#7c3aed')}
+                  >
+                    🏠置业豪宅
                   </button>
                   <button
                     onClick={() => sceneRef.current?.cycleWeather()}
@@ -191,7 +213,7 @@ export default function App() {
                   marginLeft: 'auto',
                 }}
               >
-                {hudCollapsed ? '全城菜单(Tab) ▾' : '收起 ▴'}
+                {hudCollapsed ? '菜单(Tab)▾' : '收起▴'}
               </button>
             </div>
 
@@ -212,10 +234,16 @@ export default function App() {
                   <button onClick={() => setOpenPanel(openPanel === 'ride' ? 'none' : 'ride')} style={compactBtnStyle('#059669')}>
                     🚕顺风车(T)
                   </button>
+                  <button onClick={() => sceneRef.current?.startCoastalTimeTrial()} style={compactBtnStyle('#d97706')}>
+                    🏁跨海计时赛
+                  </button>
+                  <button onClick={() => setOpenPanel(openPanel === 'housing' ? 'none' : 'housing')} style={compactBtnStyle('#7c3aed')}>
+                    🏠置业买房
+                  </button>
                   <button onClick={() => setOpenPanel(openPanel === 'garage' ? 'none' : 'garage')} style={compactBtnStyle('#0284c7')}>
                     车库/喷漆
                   </button>
-                  <button onClick={() => setOpenPanel(openPanel === 'stamps' ? 'none' : 'stamps')} style={compactBtnStyle('#7c3aed')}>
+                  <button onClick={() => setOpenPanel(openPanel === 'stamps' ? 'none' : 'stamps')} style={compactBtnStyle('#6d28d9')}>
                     打卡/休闲
                   </button>
                   <button onClick={() => setOpenPanel(openPanel === 'task' ? 'none' : 'task')} style={compactBtnStyle('#ea580c')}>
@@ -269,6 +297,9 @@ export default function App() {
                   <button onClick={() => sceneRef.current?.teleportTo(1480, 1435)} style={teleBtnStyle}>万达广场</button>
                   <button onClick={() => sceneRef.current?.teleportTo(3110, 2293)} style={teleBtnStyle}>晋江大桥</button>
                   <button onClick={() => sceneRef.current?.teleportTo(6088, 2600)} style={teleBtnStyle}>东海摩天轮</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(6260, 2592.4)} style={teleBtnStyle}>跨海大桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(7330, 2185)} style={teleBtnStyle}>蟳埔蚝壳厝</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-920, -2696)} style={teleBtnStyle}>清源山老君岩</button>
                   <button onClick={() => sceneRef.current?.teleportTo(8814, -4240)} style={teleBtnStyle}>洛阳桥</button>
                 </div>
 
@@ -306,12 +337,12 @@ export default function App() {
           </div>
 
           {/* 右上角轻量车载电台 / 音效 / 拍照快捷条 */}
-          <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 5, zIndex: 15 }}>
+          <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 4, zIndex: 15 }}>
             <button
               onClick={() => sceneRef.current?.toggleRadio()}
               style={actionBtnStyle(hud.radioPlaying ? 'rgba(139, 92, 246, 0.92)' : 'rgba(30, 41, 59, 0.82)')}
             >
-              {hud.radioPlaying ? '📻FM90.4播放中' : '📻车载电台(R)'}
+              {hud.radioPlaying ? '📻FM90.4' : '📻电台(R)'}
             </button>
             <button
               onClick={() => sceneRef.current?.toggleMute()}
@@ -325,8 +356,14 @@ export default function App() {
             <button onClick={() => sceneRef.current?.triggerFirework()} style={actionBtnStyle('rgba(217, 119, 6, 0.85)')}>
               烟花(G)
             </button>
+            <button
+              onClick={() => setShowTouchPad((v) => !v)}
+              style={actionBtnStyle(showTouchPad ? 'rgba(2, 132, 199, 0.92)' : 'rgba(30, 41, 59, 0.82)')}
+            >
+              📱触屏
+            </button>
             <button onClick={() => setHideUi(true)} style={actionBtnStyle('rgba(30, 41, 59, 0.82)')}>
-              纯净画面
+              纯净
             </button>
           </div>
 
@@ -380,6 +417,46 @@ export default function App() {
               <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600 }}>km/h</span>
             </div>
           </div>
+
+          {/* 滨海跨海大桥霓虹极速计时赛实时秒表条 */}
+          {hud.timeTrial.active && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 52,
+                right: 14,
+                padding: '8px 14px',
+                borderRadius: 10,
+                background: 'rgba(15, 23, 42, 0.92)',
+                border: '1px solid #fbbf24',
+                color: '#f8fafc',
+                fontSize: 12,
+                boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
+                zIndex: 17,
+              }}
+            >
+              <div style={{ fontWeight: 800, color: '#fbbf24', fontSize: 14 }}>
+                🏁 滨海跨海赛：{(hud.timeTrial.elapsedMs / 1000).toFixed(2)}s
+              </div>
+              <div style={{ fontSize: 11, color: '#cbd5e1' }}>
+                下一拱门 ({hud.timeTrial.currentGate + 1}/{hud.timeTrial.totalGates})：{hud.timeTrial.gateLabel}
+              </div>
+              {hud.timeTrial.bestMs !== null && (
+                <div style={{ fontSize: 10, color: '#34d399' }}>
+                  个人最佳 PB：{(hud.timeTrial.bestMs / 1000).toFixed(2)}s
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 移动端 / 触屏虚拟方向键与油门刹车踏板 */}
+          {showTouchPad && (
+            <MobileTouchControls
+              onKeyChange={(code, pressed) => sceneRef.current?.setVirtualKey(code, pressed)}
+              onToggleVehicle={() => sceneRef.current?.toggleVehicleAction()}
+              onInteract={() => sceneRef.current?.triggerInteract()}
+            />
+          )}
 
           {/* 当前进行中的网约车/顺风车实时 3D 导航条 */}
           {snap.activeRide && (
@@ -511,6 +588,60 @@ export default function App() {
           >
             WASD 驾驶 ｜ Shift 加速 ｜ E 进店/互动 ｜ T 顺风车 ｜ R 车载电台 ｜ Z 外卖 ｜ C 衣柜 ｜ Tab 全城菜单
           </div>
+
+          {/* 刺桐置业 · 单机房产与 86m 云端海景顶层豪宅弹窗 */}
+          {openPanel === 'housing' && (
+            <div style={{ ...modalStyle, width: 430, maxHeight: '82vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                <strong style={{ fontSize: 15 }}>🏠 刺桐置业 · 私家古厝与云端海景豪宅（已拥有 {snap.ownedProperties.length}/3）</strong>
+                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>✕</button>
+              </div>
+              <p style={{ fontSize: 11, color: '#cbd5e1', marginBottom: 10 }}>
+                购置泉州房产后可随时进入私家庭院或 86m 高空全景玻璃海景露台（内置 360° 旋转金色超跑空中展台），并自动享每分钟被动租金收入！
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {QUANZHOU_PROPERTIES.map((prop) => {
+                  const owned = snap.ownedProperties.includes(prop.id);
+                  return (
+                    <div
+                      key={prop.id}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        background: owned ? 'rgba(6, 78, 59, 0.45)' : 'rgba(30, 41, 59, 0.85)',
+                        border: owned ? '1px solid #34d399' : '1px solid #475569',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700 }}>
+                          {owned ? '🏡 ' : '🔑 '}
+                          {prop.name}
+                        </div>
+                        <div style={{ fontSize: 10, color: '#94a3b8', marginBottom: 2 }}>{prop.area}</div>
+                        <div style={{ fontSize: 11, color: '#e2e8f0' }}>{prop.desc}</div>
+                        <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 3, fontWeight: 700 }}>
+                          {owned ? `已置业（租金 +${prop.rentPerMin} 币/分钟）` : `售价：${prop.price} 闽南币`}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          sceneRef.current?.buyOrVisitProperty(prop.id);
+                          setOpenPanel('none');
+                        }}
+                        style={{ ...actionBtnStyle(owned ? '#059669' : '#7c3aed'), flexShrink: 0 }}
+                      >
+                        {owned ? '进入豪宅' : '立即购入'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* 刺桐出行 · 单机网约车/顺风车接单大厅 */}
           {openPanel === 'ride' && (
