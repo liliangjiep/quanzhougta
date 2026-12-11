@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  CAR_PAINT_CATALOG,
   HAT_CATALOG,
   LANDMARK_STAMPS,
   OUTFIT_CATALOG,
 } from './scene/GameLoopManager';
+import { QUANZHOU_RIDE_OFFERS } from './scene/NavigationAndRideSystem';
 import {
   AerialPreset,
   HudState,
@@ -12,7 +14,7 @@ import {
 import { MiniMapRadar } from './components/MiniMapRadar';
 import { CharacterCreatorModal } from './components/CharacterCreatorModal';
 
-type PanelKind = 'none' | 'task' | 'wardrobe' | 'stamps' | 'garage' | 'creator';
+type PanelKind = 'none' | 'task' | 'wardrobe' | 'stamps' | 'garage' | 'creator' | 'ride';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -151,6 +153,18 @@ export default function App() {
                     🏎️东海CBD
                   </button>
                   <button
+                    onClick={() => setOpenPanel(openPanel === 'ride' ? 'none' : 'ride')}
+                    style={compactBtnStyle('#059669')}
+                  >
+                    🚕顺风车(T)
+                  </button>
+                  <button
+                    onClick={() => sceneRef.current?.cycleWeather()}
+                    style={compactBtnStyle('#0369a1')}
+                  >
+                    {hud.weather === 'clear' ? '☀️晴天' : hud.weather === 'drizzle' ? '🌦️微湿' : '🌧️阵雨'}
+                  </button>
+                  <button
                     onClick={() => sceneRef.current?.setTimeOfDay(hud.timeOfDay === 'sunset' ? 'day' : hud.timeOfDay === 'day' ? 'night' : 'sunset')}
                     style={compactBtnStyle('#334155')}
                   >
@@ -160,7 +174,7 @@ export default function App() {
                     onClick={() => setOpenPanel(openPanel === 'garage' ? 'none' : 'garage')}
                     style={compactBtnStyle('#0284c7')}
                   >
-                    车库
+                    车库/改色
                   </button>
                 </>
               )}
@@ -187,13 +201,19 @@ export default function App() {
                   📍 {hud.locationLabel} ｜ {hud.speedKmh} km/h
                 </div>
                 <div style={{ fontSize: 10, opacity: 0.82, marginBottom: 5 }}>
-                  印章 {snap.unlockedLandmarks.length}/{LANDMARK_STAMPS.length} ｜ 外卖 {snap.completedCount} ｜ 祈福 {snap.incenseCount}
+                  印章 {snap.unlockedLandmarks.length}/{LANDMARK_STAMPS.length} ｜ 顺风车 {snap.rideCount} ｜ 外卖 {snap.completedCount}
+                  {snap.turboBuffLeft > 0 && (
+                    <span style={{ color: '#34d399', marginLeft: 6 }}>⚡氮气提速 {snap.turboBuffLeft}s</span>
+                  )}
                 </div>
 
                 {/* 核心玩法按钮 */}
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
+                  <button onClick={() => setOpenPanel(openPanel === 'ride' ? 'none' : 'ride')} style={compactBtnStyle('#059669')}>
+                    🚕顺风车(T)
+                  </button>
                   <button onClick={() => setOpenPanel(openPanel === 'garage' ? 'none' : 'garage')} style={compactBtnStyle('#0284c7')}>
-                    车库
+                    车库/喷漆
                   </button>
                   <button onClick={() => setOpenPanel(openPanel === 'stamps' ? 'none' : 'stamps')} style={compactBtnStyle('#7c3aed')}>
                     打卡/休闲
@@ -203,6 +223,9 @@ export default function App() {
                   </button>
                   <button onClick={() => setOpenPanel(openPanel === 'wardrobe' ? 'none' : 'wardrobe')} style={compactBtnStyle('#db2777')}>
                     衣柜(C)
+                  </button>
+                  <button onClick={() => sceneRef.current?.cycleWeather()} style={compactBtnStyle('#0369a1')}>
+                    {hud.weather === 'clear' ? '☀️晴天' : hud.weather === 'drizzle' ? '🌦️微湿' : '🌧️阵雨'}
                   </button>
                   <button
                     onClick={() => sceneRef.current?.setCameraMode(hud.cameraMode === 'gta' ? 'aerial' : 'gta')}
@@ -282,8 +305,20 @@ export default function App() {
             )}
           </div>
 
-          {/* 右上角轻量快捷拍照条 */}
+          {/* 右上角轻量车载电台 / 音效 / 拍照快捷条 */}
           <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 5, zIndex: 15 }}>
+            <button
+              onClick={() => sceneRef.current?.toggleRadio()}
+              style={actionBtnStyle(hud.radioPlaying ? 'rgba(139, 92, 246, 0.92)' : 'rgba(30, 41, 59, 0.82)')}
+            >
+              {hud.radioPlaying ? '📻FM90.4播放中' : '📻车载电台(R)'}
+            </button>
+            <button
+              onClick={() => sceneRef.current?.toggleMute()}
+              style={actionBtnStyle('rgba(30, 41, 59, 0.82)')}
+            >
+              {hud.soundMuted ? '🔇静音' : '🔊声浪'}
+            </button>
             <button onClick={() => sceneRef.current?.photoLandmark()} style={actionBtnStyle('rgba(5, 150, 105, 0.85)')}>
               📷打卡
             </button>
@@ -295,12 +330,13 @@ export default function App() {
             </button>
           </div>
 
-          {/* 左下角车载街道小地图雷达（1:1 对标参考视频与《网上南宁》左下角深墨绿雷达） */}
+          {/* 左下角车载街道小地图雷达（含顺风车接客/外卖引导虚线与沿街商铺点） */}
           <div style={{ position: 'absolute', bottom: 14, left: 14, zIndex: 15 }}>
             <MiniMapRadar
               playerPos={hud.playerPos}
               unlockedLandmarks={snap.unlockedLandmarks}
               activeOrder={snap.activeOrder}
+              activeRide={snap.activeRide}
             />
           </div>
 
@@ -345,12 +381,54 @@ export default function App() {
             </div>
           </div>
 
+          {/* 当前进行中的网约车/顺风车实时 3D 导航条 */}
+          {snap.activeRide && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 52,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                padding: '7px 15px',
+                borderRadius: 10,
+                background:
+                  snap.activeRide.stage === 'to_pickup'
+                    ? 'rgba(6, 78, 59, 0.92)'
+                    : 'rgba(124, 45, 18, 0.92)',
+                border:
+                  snap.activeRide.stage === 'to_pickup'
+                    ? '1px solid #34d399'
+                    : '1px solid #fb923c',
+                color: '#fff',
+                fontSize: 12,
+                boxShadow: '0 6px 20px rgba(0,0,0,0.42)',
+                zIndex: 16,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {snap.activeRide.stage === 'to_pickup' ? (
+                <>
+                  <strong>🚕 前往接驾：</strong>
+                  {snap.activeRide.offer.pickupName}（乘客：{snap.activeRide.offer.passengerName}）｜
+                  <strong> 距绿色光柱 {hud.navTargetDist ?? 0}m</strong>
+                </>
+              ) : (
+                <>
+                  <strong>🏁 载客行程中：</strong>
+                  开往 <strong>{snap.activeRide.offer.destName}</strong> ｜ 距橙色光柱{' '}
+                  <strong>{hud.navTargetDist ?? 0}m</strong> ｜ 舒适度 {snap.activeRide.comfort}% ｜ 预计{' '}
+                  +{snap.activeRide.offer.fare + snap.activeRide.offer.tipBonus}币
+                </>
+              )}
+            </div>
+          )}
+
           {/* 当前进行中的外卖任务悬浮条 */}
           {snap.activeOrder && (
             <div
               style={{
                 position: 'absolute',
-                top: 12,
+                top: snap.activeRide ? 92 : 52,
                 left: '50%',
                 transform: 'translateX(-50%)',
                 padding: '7px 14px',
@@ -360,33 +438,39 @@ export default function App() {
                 color: '#fff',
                 fontSize: 12,
                 boxShadow: '0 6px 20px rgba(0,0,0,0.4)',
+                zIndex: 16,
               }}
             >
               <strong>外卖进行中：</strong>
-              {snap.activeOrder.title} → <strong>{snap.activeOrder.targetName}</strong> ｜ 剩余{' '}
-              {Math.ceil(snap.activeOrder.timeLeft)}s ｜ 汤碗稳定度 {snap.activeOrder.stability}%
+              {snap.activeOrder.title} → <strong>{snap.activeOrder.targetName}</strong> ｜ 距目标{' '}
+              {hud.navTargetDist ?? 0}m ｜ 剩余 {Math.ceil(snap.activeOrder.timeLeft)}s ｜ 稳定度{' '}
+              {snap.activeOrder.stability}%
             </div>
           )}
 
-          {/* 靠近交互提示 */}
+          {/* 靠近沿街便利店/茶铺/街头艺人交互提示（支持按 E 或直接鼠标点击！） */}
           {hud.nearbyPrompt && (
-            <div
+            <button
+              onClick={() => sceneRef.current?.triggerInteract()}
               style={{
                 position: 'absolute',
-                bottom: 72,
+                bottom: 58,
                 left: '50%',
                 transform: 'translateX(-50%)',
-                padding: '7px 16px',
+                padding: '8px 18px',
                 borderRadius: 999,
-                background: 'rgba(15, 23, 42, 0.9)',
+                background: 'rgba(15, 23, 42, 0.92)',
                 border: '1px solid #38bdf8',
                 color: '#e0f2fe',
                 fontSize: 13,
-                fontWeight: 600,
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
+                zIndex: 18,
               }}
             >
               {hud.nearbyPrompt}
-            </div>
+            </button>
           )}
 
           {/* Toast */}
@@ -425,22 +509,83 @@ export default function App() {
               whiteSpace: 'nowrap',
             }}
           >
-            WASD 移动/驾驶 ｜ Shift 加速 ｜ F 上下车 ｜ V 航拍 ｜ Z 外卖 ｜ C 衣柜 ｜ G 烟花 ｜ L 孔明灯
+            WASD 驾驶 ｜ Shift 加速 ｜ E 进店/互动 ｜ T 顺风车 ｜ R 车载电台 ｜ Z 外卖 ｜ C 衣柜 ｜ Tab 全城菜单
           </div>
 
-          {/* 车库选车弹窗 */}
-          {openPanel === 'garage' && (
-            <div style={modalStyle}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-                <strong style={{ fontSize: 15 }}>刺桐车库 · 载具切换</strong>
+          {/* 刺桐出行 · 单机网约车/顺风车接单大厅 */}
+          {openPanel === 'ride' && (
+            <div style={{ ...modalStyle, width: 430, maxHeight: '80vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                <strong style={{ fontSize: 15 }}>🚕 刺桐出行 · 全城网约车接单台（已完成 {snap.rideCount} 单）</strong>
                 <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>✕</button>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <p style={{ fontSize: 11, color: '#cbd5e1', marginBottom: 10 }}>
+                接单后跟随 3D 绿色冲天光柱与车头 GPS 箭头前往接乘客，平稳送达橙色终点光柱赚取丰厚车费与五星小费！
+              </p>
+              {snap.activeRide && (
+                <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(124,45,18,0.5)', border: '1px solid #fb923c', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12 }}>当前行程：{snap.activeRide.offer.passengerName} → {snap.activeRide.offer.destName}</span>
+                  <button onClick={() => sceneRef.current?.cancelRideOrder()} style={compactBtnStyle('#dc2626')}>取消行程</button>
+                </div>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {QUANZHOU_RIDE_OFFERS.map((of) => {
+                  const distPickup = Math.round(Math.hypot(of.pickupPos.x - hud.playerPos.x, of.pickupPos.z - hud.playerPos.z));
+                  return (
+                    <div
+                      key={of.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: 'rgba(30, 41, 59, 0.85)',
+                        border: '1px solid #334155',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 700 }}>
+                          <span style={{ color: '#34d399', marginRight: 5 }}>[{of.tag}]</span>
+                          {of.passengerName}
+                          <span style={{ fontSize: 10, color: '#94a3b8', marginLeft: 6 }}>距你 {distPickup}m</span>
+                        </div>
+                        <div style={{ fontSize: 11, color: '#e2e8f0' }}>
+                          {of.pickupName} → <strong>{of.destName}</strong>
+                        </div>
+                        <div style={{ fontSize: 10, color: '#fbbf24' }}>
+                          车费 +{of.fare} 币 ｜ 平稳五星小费 +{of.tipBonus} 币
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          sceneRef.current?.startRideOrder(of.id);
+                          setOpenPanel('none');
+                        }}
+                        style={actionBtnStyle('#059669')}
+                      >
+                        抢单
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 车库选车 + 超跑金属清漆喷涂工坊弹窗 */}
+          {openPanel === 'garage' && (
+            <div style={{ ...modalStyle, width: 410 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
+                <strong style={{ fontSize: 15 }}>刺桐车库 · 载具与超跑喷漆工坊</strong>
+                <button onClick={() => setOpenPanel('none')} style={closeBtnStyle}>✕</button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
                 {(
                   [
                     ['scooter', '🛵 电动小电驴', '街头灵活穿梭 100km/h'],
                     ['xiaobai', '🚐 泉州小白观光车', '古城经典电动巴士'],
-                    ['car', '🏎️ 城市跑车', '高速巡航 136km/h'],
+                    ['car', '🏎️ 城市宽体超跑', 'D1~D6 自动挡 + 声浪'],
                     ['tank', '🪖 主战坦克', '全城重装巡游'],
                     ['warship', '🚢 现代驱逐舰', '晋江下游航道破浪'],
                     ['walk', '🚶 下车步行', '回到步行漫游模式'],
@@ -452,7 +597,6 @@ export default function App() {
                       key={id}
                       onClick={() => {
                         sceneRef.current?.summonVehicle(id);
-                        setOpenPanel('none');
                       }}
                       style={{
                         textAlign: 'left',
@@ -466,6 +610,52 @@ export default function App() {
                     >
                       <div style={{ fontWeight: 700, fontSize: 12 }}>{title}</div>
                       <div style={{ fontSize: 10, opacity: 0.78 }}>{sub}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+                🎨 超跑金属清漆定制（当前余额：{snap.coins} 币）
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                {CAR_PAINT_CATALOG.map((pt) => {
+                  const unlocked = snap.unlockedCarPaints.includes(pt.id);
+                  const active = snap.currentCarPaint === pt.id;
+                  const cssHex = `#${pt.hex.toString(16).padStart(6, '0')}`;
+                  return (
+                    <button
+                      key={pt.id}
+                      onClick={() => sceneRef.current?.selectCarPaint(pt.id)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '7px 9px',
+                        borderRadius: 8,
+                        border: active ? '2px solid #38bdf8' : '1px solid #475569',
+                        background: '#1e293b',
+                        color: '#f8fafc',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: '50%',
+                          background: cssHex,
+                          border: '1px solid rgba(255,255,255,0.6)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <div style={{ fontSize: 11 }}>
+                        <div style={{ fontWeight: 600 }}>{pt.name}</div>
+                        <div style={{ fontSize: 10, color: unlocked ? '#34d399' : '#fbbf24' }}>
+                          {active ? '当前车漆' : unlocked ? '已解锁' : `${pt.price} 闽南币`}
+                        </div>
+                      </div>
                     </button>
                   );
                 })}

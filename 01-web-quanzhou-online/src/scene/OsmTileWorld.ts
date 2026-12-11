@@ -359,6 +359,25 @@ export class OsmTileWorld {
     });
   }
 
+  public setRoadWetness(weather: 'clear' | 'drizzle' | 'rain') {
+    if (weather === 'clear') {
+      this.roadMats[0].roughness = 0.56;
+      this.roadMats[0].envMapIntensity = 0.65;
+      this.roadMats[1].roughness = 0.62;
+      this.roadMats[1].envMapIntensity = 0.55;
+    } else if (weather === 'drizzle') {
+      this.roadMats[0].roughness = 0.19;
+      this.roadMats[0].envMapIntensity = 1.6;
+      this.roadMats[1].roughness = 0.24;
+      this.roadMats[1].envMapIntensity = 1.4;
+    } else {
+      this.roadMats[0].roughness = 0.09;
+      this.roadMats[0].envMapIntensity = 2.05;
+      this.roadMats[1].roughness = 0.13;
+      this.roadMats[1].envMapIntensity = 1.85;
+    }
+  }
+
   public setTimeOfDay(time: 'day' | 'sunset' | 'night') {
     const m0 = this.buildingMats[0] as THREE.MeshStandardMaterial;
     const m1 = this.buildingMats[1] as THREE.MeshStandardMaterial;

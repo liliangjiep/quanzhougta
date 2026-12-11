@@ -1,17 +1,20 @@
 import { useEffect, useRef } from 'react';
 import { LANDMARK_STAMPS, DeliveryOrder } from '../scene/GameLoopManager';
+import type { ActiveRideState } from '../scene/NavigationAndRideSystem';
+import { QUANZHOU_STREET_SITES } from '../scene/StreetStoresAndPerformers';
 
 interface Props {
   playerPos: { x: number; z: number };
   unlockedLandmarks: string[];
   activeOrder: DeliveryOrder | null;
+  activeRide?: ActiveRideState | null;
   onTeleport?: (x: number, z: number) => void;
 }
 
 /**
- * 沉浸式左下角街道雷达小地图（1:1 对标参考视频与《网上南宁》深墨绿半透明车载雷达）
+ * 沉浸式左下角街道雷达小地图（1:1 对标参考视频与《网上南宁》深墨绿半透明车载雷达 + 接客/外卖引导线）
  */
-export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder }: Props) {
+export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder, activeRide }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -106,11 +109,38 @@ export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder }: Prop
       ctx.fill();
     }
 
+    // 沿街美宜佳便利店 / 老字号茶铺 / 街头艺人青蓝标点
+    for (const st of QUANZHOU_STREET_SITES) {
+      const [sx, sy] = toRadar(st.x, st.z);
+      if (sx < -4 || sx > w + 4 || sy < -4 || sy > h + 4) continue;
+      ctx.fillStyle = st.kind === 'performer' ? '#c084fc' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     const cx = w * 0.5;
     const cy = h * 0.5;
 
-    // 外卖配送引导虚线
-    if (activeOrder) {
+    // 网约车接客/送客或外卖配送引导虚线
+    if (activeRide) {
+      const isPickup = activeRide.stage === 'to_pickup';
+      const tp = isPickup ? activeRide.offer.pickupPos : activeRide.offer.destPos;
+      const [tx, ty] = toRadar(tp.x, tp.z);
+      ctx.strokeStyle = isPickup ? '#10b981' : '#f97316';
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = isPickup ? '#34d399' : '#fb923c';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (activeOrder) {
       const [tx, ty] = toRadar(activeOrder.targetPos.x, activeOrder.targetPos.z);
       ctx.strokeStyle = '#fb7185';
       ctx.setLineDash([3, 3]);
@@ -135,7 +165,7 @@ export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder }: Prop
     ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  }, [playerPos.x, playerPos.z, unlockedLandmarks, activeOrder]);
+  }, [playerPos.x, playerPos.z, unlockedLandmarks, activeOrder, activeRide]);
 
   return (
     <div

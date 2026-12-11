@@ -16,7 +16,19 @@ import { updateAllFacadeMaterials } from './FacadeInteriorShader';
 import { buildQuanzhouRoadSignsGroup, getQuanzhouLocationLabel } from './QuanzhouSignposts';
 import { CORE_QUANZHOU_INTERSECTIONS, TrafficSignalSystem } from './TrafficSignalSystem';
 import { MiniGtaController } from './MiniGtaController';
-import { CharacterProfile, GameLoopManager, GameSnapshot, HatItem } from './GameLoopManager';
+import {
+  CAR_PAINT_CATALOG,
+  CharacterProfile,
+  GameLoopManager,
+  GameSnapshot,
+  HatItem,
+} from './GameLoopManager';
+import { NavigationAndRideVisuals } from './NavigationAndRideSystem';
+import { AudioAndWeatherSystem, WeatherKind } from './AudioAndWeatherSystem';
+import {
+  QUANZHOU_STREET_SITES,
+  StreetStoresAndPerformers,
+} from './StreetStoresAndPerformers';
 
 export type CameraMode = 'gta' | 'aerial';
 export type TimeOfDay = 'day' | 'sunset' | 'night';
@@ -36,6 +48,10 @@ export interface HudState {
   locationLabel: string;
   playerPos: { x: number; z: number };
   nearbyPrompt: string | null;
+  weather: WeatherKind;
+  soundMuted: boolean;
+  radioPlaying: boolean;
+  navTargetDist: number | null;
 }
 
 /**
@@ -58,6 +74,9 @@ export class QuanzhouPreviewScene {
   private osmWorld: OsmTileWorld;
   private boulevard: QuanzhouShowcaseBoulevard | null = null;
   private trafficSignals: TrafficSignalSystem | null = null;
+  private streetSites: StreetStoresAndPerformers | null = null;
+  private navVisuals: NavigationAndRideVisuals;
+  private audioWeather: AudioAndWeatherSystem;
   private realLandmarksGroup = new THREE.Group();
   private skyDome!: THREE.Mesh;
   private physicalSky!: Sky;
@@ -85,12 +104,12 @@ export class QuanzhouPreviewScene {
   private hudSyncTimer = 0;
   private nearbyPrompt: string | null = null;
   private onHudUpdate?: (hud: HudState) => void;
-  private onPanelHotkey?: (panel: 'task' | 'wardrobe') => void;
+  private onPanelHotkey?: (panel: 'task' | 'wardrobe' | 'ride') => void;
 
   constructor(
     container: HTMLElement,
     onHudUpdate?: (hud: HudState) => void,
-    onPanelHotkey?: (panel: 'task' | 'wardrobe') => void
+    onPanelHotkey?: (panel: 'task' | 'wardrobe' | 'ride') => void
   ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
@@ -184,7 +203,13 @@ export class QuanzhouPreviewScene {
       initSnap.profile.pantsColor,
       initSnap.currentHat
     );
-    this.scene.add(this.gtaController.group);
+    const savedPaint = CAR_PAINT_CATALOG.find((p) => p.id === initSnap.currentCarPaint);
+    if (savedPaint) {
+      this.gtaController.setCarPaintColor(savedPaint.hex);
+    }
+    this.navVisuals = new NavigationAndRideVisuals();
+    this.audioWeather = new AudioAndWeatherSystem();
+    this.scene.add(this.gtaController.group, this.navVisuals.group, this.audioWeather.rainGroup);
 
     void Promise.all([this.terrainWater.init(), this.osmWorld.init()]).then(() => {
       this.boulevard = new QuanzhouShowcaseBoulevard(this.textures, (x, z) =>
@@ -193,7 +218,10 @@ export class QuanzhouPreviewScene {
       this.trafficSignals = new TrafficSignalSystem((x, z) =>
         this.terrainWater.getElevationAt(x, z)
       );
-      this.scene.add(this.boulevard.group, this.trafficSignals.group);
+      this.streetSites = new StreetStoresAndPerformers((x, z) =>
+        this.terrainWater.getElevationAt(x, z)
+      );
+      this.scene.add(this.boulevard.group, this.trafficSignals.group, this.streetSites.group);
       this.gtaController.setColliders(this.boulevard.colliders);
 
       this.setTimeOfDay(this.timeOfDay);
@@ -405,6 +433,77 @@ export class QuanzhouPreviewScene {
       this.bloomPass.strength = 0.48;
     }
     this.emitHud();
+    this.syncWeatherToMaterials();
+  }
+
+  private syncWeatherToMaterials() {
+    const w = this.audioWeather?.weather ?? 'drizzle';
+    this.osmWorld.setRoadWetness(w);
+    if (this.boulevard) {
+      const fogHex =
+        this.timeOfDay === 'day' ? 0xcbdceb : this.timeOfDay === 'sunset' ? 0xd6a98a : 0x0b1633;
+      const baseDensity =
+        this.timeOfDay === 'day' ? 0.00026 : this.timeOfDay === 'sunset' ? 0.00036 : 0.00045;
+      const density = w === 'rain' ? baseDensity * 1.45 : baseDensity;
+      const reflStrength = w === 'clear' ? 0.12 : w === 'drizzle' ? 0.74 : 0.95;
+      this.boulevard.wetReflector.syncAtmosphere(fogHex, density, reflStrength);
+      this.scene.fog = new THREE.FogExp2(fogHex, density);
+    }
+  }
+
+  public cycleWeather(): WeatherKind {
+    const next = this.audioWeather.cycleWeather();
+    this.syncWeatherToMaterials();
+    const label = next === 'clear' ? '☀️ 晴朗干燥路面' : next === 'drizzle' ? '🌦️ 雨后微湿水镜' : '🌧️ 刺桐阵雨天气';
+    this.gameLoop.showToast(`天气已切换为：${label}`, 2.4);
+    this.emitHud();
+    return next;
+  }
+
+  public toggleMute(): boolean {
+    const muted = this.audioWeather.toggleMute();
+    this.emitHud();
+    return muted;
+  }
+
+  public toggleRadio(): boolean {
+    const playing = this.audioWeather.toggleRadio();
+    this.gameLoop.showToast(
+      playing ? '📻 已开启车载电台：FM 90.4 刺桐夜航轻音乐' : '📻 已关闭车载电台',
+      2.2
+    );
+    this.emitHud();
+    return playing;
+  }
+
+  public startRideOrder(offerId?: string) {
+    const p = this.gtaController.playerGroup.position;
+    const offer = this.gameLoop.startRideOrder(offerId, { x: p.x, z: p.z });
+    if (offer) {
+      if (this.gtaController.activeVehicle === 'walk') {
+        this.gtaController.summonVehicle('car');
+      }
+      this.audioWeather.playChime('pickup');
+    }
+    this.emitHud();
+  }
+
+  public cancelRideOrder() {
+    this.gameLoop.cancelRideOrder();
+    this.emitHud();
+  }
+
+  public selectCarPaint(paintId: string) {
+    const item = this.gameLoop.selectOrBuyCarPaint(paintId);
+    if (item) {
+      this.gtaController.setCarPaintColor(item.hex);
+      this.audioWeather.playChime('coin');
+    }
+    this.emitHud();
+  }
+
+  public triggerInteract() {
+    this.handleInteract();
   }
 
   /**
@@ -442,6 +541,20 @@ export class QuanzhouPreviewScene {
     const p = this.gtaController.playerGroup.position;
     const elev = this.terrainWater.getElevationAt(p.x, p.z);
     this.city.setDeliveryTarget(snap.activeOrder ? snap.activeOrder.targetPos : null);
+
+    let navTargetDist: number | null = null;
+    if (snap.activeRide) {
+      const tp =
+        snap.activeRide.stage === 'to_pickup'
+          ? snap.activeRide.offer.pickupPos
+          : snap.activeRide.offer.destPos;
+      navTargetDist = Math.round(Math.hypot(tp.x - p.x, tp.z - p.z));
+    } else if (snap.activeOrder) {
+      navTargetDist = Math.round(
+        Math.hypot(snap.activeOrder.targetPos.x - p.x, snap.activeOrder.targetPos.z - p.z)
+      );
+    }
+
     this.onHudUpdate?.({
       snapshot: snap,
       cameraMode: this.cameraMode,
@@ -456,6 +569,10 @@ export class QuanzhouPreviewScene {
       locationLabel: getQuanzhouLocationLabel(p.x, p.z, elev),
       playerPos: { x: p.x, z: p.z },
       nearbyPrompt: this.nearbyPrompt,
+      weather: this.audioWeather?.weather ?? 'drizzle',
+      soundMuted: this.audioWeather?.soundMuted ?? false,
+      radioPlaying: this.audioWeather?.radioPlaying ?? false,
+      navTargetDist,
     });
   }
 
@@ -623,6 +740,18 @@ export class QuanzhouPreviewScene {
 
   private handleInteract() {
     const p = this.gtaController.playerGroup.position;
+
+    // 1. 沿街美宜佳 24H 便利店、老字号四果汤茶铺与南音/二胡街头艺人互动
+    for (const spot of QUANZHOU_STREET_SITES) {
+      if (Math.hypot(p.x - spot.x, p.z - spot.z) <= spot.radius) {
+        const ok = this.gameLoop.interactStreetSite(spot);
+        if (ok) {
+          this.audioWeather.playChime(spot.kind === 'performer' ? 'nanyin' : 'coin');
+        }
+        return;
+      }
+    }
+
     for (const inter of this.city.interactables) {
       const dist = Math.hypot(p.x - inter.x, p.z - inter.z);
       if (dist <= inter.radius) {
@@ -655,16 +784,25 @@ export class QuanzhouPreviewScene {
     const p = this.gtaController.playerGroup.position;
     let nextPrompt: string | null = null;
 
-    for (const inter of this.city.interactables) {
-      if (inter.kind === 'delivery') continue;
-      if (Math.hypot(p.x - inter.x, p.z - inter.z) <= inter.radius) {
-        nextPrompt =
-          inter.kind === 'stall'
-            ? '按 [E] 在西街面线糊摊接外卖单'
-            : inter.kind === 'incense'
-            ? '按 [E] 在开元寺香炉烧香祈福'
-            : '按 [E] 在音乐喷泉观景台放烟花';
+    for (const spot of QUANZHOU_STREET_SITES) {
+      if (Math.hypot(p.x - spot.x, p.z - spot.z) <= spot.radius) {
+        nextPrompt = spot.promptText;
         break;
+      }
+    }
+
+    if (!nextPrompt) {
+      for (const inter of this.city.interactables) {
+        if (inter.kind === 'delivery') continue;
+        if (Math.hypot(p.x - inter.x, p.z - inter.z) <= inter.radius) {
+          nextPrompt =
+            inter.kind === 'stall'
+              ? '按 [E] 在西街面线糊摊接外卖单'
+              : inter.kind === 'incense'
+              ? '按 [E] 在开元寺香炉烧香祈福'
+              : '按 [E] 在音乐喷泉观景台放烟花';
+          break;
+        }
       }
     }
 
@@ -727,6 +865,11 @@ export class QuanzhouPreviewScene {
     } else if (e.code === 'KeyC') {
       this.keys.clear();
       this.onPanelHotkey?.('wardrobe');
+    } else if (e.code === 'KeyT') {
+      this.keys.clear();
+      this.onPanelHotkey?.('ride');
+    } else if (e.code === 'KeyR') {
+      this.toggleRadio();
     }
   };
 
@@ -783,9 +926,49 @@ export class QuanzhouPreviewScene {
     }
 
     const p = this.gtaController.playerGroup.position;
-    this.gameLoop.checkDeliveryArrival(p.x, p.z);
+    if (this.gameLoop.checkDeliveryArrival(p.x, p.z)) {
+      this.audioWeather.playChime('coin');
+    }
+    const rideEvt = this.gameLoop.checkRideProgress(p.x, p.z, this.gtaController.currentSpeedKmh);
+    if (rideEvt === 'pickup') {
+      this.audioWeather.playChime('pickup');
+    } else if (rideEvt === 'dropoff') {
+      this.audioWeather.playChime('coin');
+    }
     this.gameLoop.update(dt);
+    const liveSnap = this.gameLoop.getSnapshot();
+    this.gtaController.setTurboMultiplier(liveSnap.turboBuffLeft > 0 ? 1.18 : 1.0);
     this.updateNearbyPrompt();
+
+    // 更新 3D 冲天导航光柱与车前全息 GPS 引导箭头
+    let navTarget: { x: number; z: number; groundY: number; kind: 'pickup' | 'dropoff' | 'delivery' } | null = null;
+    if (liveSnap.activeRide) {
+      const isPickup = liveSnap.activeRide.stage === 'to_pickup';
+      const tp = isPickup ? liveSnap.activeRide.offer.pickupPos : liveSnap.activeRide.offer.destPos;
+      navTarget = {
+        x: tp.x,
+        z: tp.z,
+        groundY: this.gtaController.getFloorHeight(tp.x, tp.z),
+        kind: isPickup ? 'pickup' : 'dropoff',
+      };
+    } else if (liveSnap.activeOrder) {
+      const tp = liveSnap.activeOrder.targetPos;
+      navTarget = {
+        x: tp.x,
+        z: tp.z,
+        groundY: this.gtaController.getFloorHeight(tp.x, tp.z),
+        kind: 'delivery',
+      };
+    }
+    this.navVisuals.update(this.elapsed, p, navTarget);
+    this.streetSites?.update(this.elapsed);
+    this.audioWeather.update(
+      dt,
+      this.camera.position,
+      this.gtaController.activeVehicle,
+      this.gtaController.currentSpeedKmh,
+      this.gtaController.currentGear
+    );
 
     const streamFocus = this.cameraMode === 'aerial' ? this.controls.target : p;
     this.skyDome.position.set(streamFocus.x, 0, streamFocus.z);
@@ -832,6 +1015,9 @@ export class QuanzhouPreviewScene {
     this.controls.dispose();
     this.boulevard?.dispose();
     this.trafficSignals?.dispose();
+    this.streetSites?.dispose();
+    this.navVisuals.dispose();
+    this.audioWeather.dispose();
     if (this.envRenderTarget) this.envRenderTarget.dispose();
     this.terrainWater.dispose();
     this.osmWorld.dispose();

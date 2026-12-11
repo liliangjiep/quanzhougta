@@ -1,3 +1,26 @@
+import {
+  ActiveRideState,
+  QUANZHOU_RIDE_OFFERS,
+  RideOffer,
+} from './NavigationAndRideSystem';
+import type { StreetSiteSpot } from './StreetStoresAndPerformers';
+
+export interface CarPaintItem {
+  id: string;
+  name: string;
+  price: number;
+  hex: number;
+}
+
+export const CAR_PAINT_CATALOG: CarPaintItem[] = [
+  { id: 'lava_orange', name: '熔岩亮橙（原厂）', price: 0, hex: 0xea580c },
+  { id: 'haisi_blue', name: '海丝冰川蓝', price: 90, hex: 0x0284c7 },
+  { id: 'citong_red', name: '刺桐绯红金属漆', price: 120, hex: 0xdc2626 },
+  { id: 'aurora_green', name: '极光翡翠绿', price: 150, hex: 0x059669 },
+  { id: 'pearl_white', name: '月光珍珠白', price: 110, hex: 0xf1f5f9 },
+  { id: 'obsidian_black', name: '暗夜曜石黑', price: 180, hex: 0x18181b },
+];
+
 export interface OutfitItem {
   id: string;
   name: string;
@@ -48,14 +71,19 @@ export interface GameSnapshot {
   level: number;
   profile: CharacterProfile;
   activeOrder: DeliveryOrder | null;
+  activeRide: ActiveRideState | null;
+  rideCount: number;
   completedCount: number;
   incenseCount: number;
   fishCount: number;
+  turboBuffLeft: number;
   unlockedOutfits: string[];
   unlockedHats: string[];
+  unlockedCarPaints: string[];
   unlockedLandmarks: string[];
   currentOutfit: string;
   currentHat: HatItem['id'];
+  currentCarPaint: string;
   toast: string | null;
 }
 
@@ -168,14 +196,20 @@ export class GameLoopManager {
     created: false,
   };
   private activeOrder: DeliveryOrder | null = null;
+  private activeRide: ActiveRideState | null = null;
+  private rideCount = 0;
+  private rideOfferIdx = 0;
   private completedCount = 0;
   private incenseCount = 0;
   private fishCount = 0;
+  private turboBuffLeft = 0;
   private unlockedOutfits = new Set<string>(['red']);
   private unlockedHats = new Set<string>(['none']);
+  private unlockedCarPaints = new Set<string>(['lava_orange']);
   private unlockedLandmarks = new Set<string>();
   private currentOutfit = 'red';
   private currentHat: HatItem['id'] = 'none';
+  private currentCarPaint = 'lava_orange';
   private toast: string | null = null;
   private toastTimer = 0;
   private lastImpactAt = 0;
@@ -196,14 +230,17 @@ export class GameLoopManager {
       if (typeof d.coins === 'number') this.coins = d.coins;
       if (typeof d.xp === 'number') this.xp = d.xp;
       if (typeof d.completedCount === 'number') this.completedCount = d.completedCount;
+      if (typeof d.rideCount === 'number') this.rideCount = d.rideCount;
       if (typeof d.incenseCount === 'number') this.incenseCount = d.incenseCount;
       if (typeof d.fishCount === 'number') this.fishCount = d.fishCount;
       if (d.profile) this.profile = { ...this.profile, ...d.profile };
       if (Array.isArray(d.unlockedOutfits)) this.unlockedOutfits = new Set(d.unlockedOutfits);
       if (Array.isArray(d.unlockedHats)) this.unlockedHats = new Set(d.unlockedHats);
+      if (Array.isArray(d.unlockedCarPaints)) this.unlockedCarPaints = new Set(d.unlockedCarPaints);
       if (Array.isArray(d.unlockedLandmarks)) this.unlockedLandmarks = new Set(d.unlockedLandmarks);
       if (typeof d.currentOutfit === 'string') this.currentOutfit = d.currentOutfit;
       if (typeof d.currentHat === 'string') this.currentHat = d.currentHat as HatItem['id'];
+      if (typeof d.currentCarPaint === 'string') this.currentCarPaint = d.currentCarPaint;
     } catch {
       // 忽略损坏存档
     }
@@ -218,13 +255,16 @@ export class GameLoopManager {
           xp: this.xp,
           profile: this.profile,
           completedCount: this.completedCount,
+          rideCount: this.rideCount,
           incenseCount: this.incenseCount,
           fishCount: this.fishCount,
           unlockedOutfits: Array.from(this.unlockedOutfits),
           unlockedHats: Array.from(this.unlockedHats),
+          unlockedCarPaints: Array.from(this.unlockedCarPaints),
           unlockedLandmarks: Array.from(this.unlockedLandmarks),
           currentOutfit: this.currentOutfit,
           currentHat: this.currentHat,
+          currentCarPaint: this.currentCarPaint,
         })
       );
     } catch {
@@ -239,14 +279,21 @@ export class GameLoopManager {
       level: Math.floor(this.xp / 100) + 1,
       profile: { ...this.profile },
       activeOrder: this.activeOrder ? { ...this.activeOrder } : null,
+      activeRide: this.activeRide
+        ? { ...this.activeRide, offer: { ...this.activeRide.offer } }
+        : null,
+      rideCount: this.rideCount,
       completedCount: this.completedCount,
       incenseCount: this.incenseCount,
       fishCount: this.fishCount,
+      turboBuffLeft: Math.ceil(this.turboBuffLeft),
       unlockedOutfits: Array.from(this.unlockedOutfits),
       unlockedHats: Array.from(this.unlockedHats),
+      unlockedCarPaints: Array.from(this.unlockedCarPaints),
       unlockedLandmarks: Array.from(this.unlockedLandmarks),
       currentOutfit: this.currentOutfit,
       currentHat: this.currentHat,
+      currentCarPaint: this.currentCarPaint,
       toast: this.toast,
     };
   }
@@ -287,10 +334,18 @@ export class GameLoopManager {
   }
 
   handleCollisionImpact() {
-    if (!this.activeOrder) return;
     const now = performance.now();
     if (now - this.lastImpactAt < 900) return;
     this.lastImpactAt = now;
+
+    if (this.activeRide && this.activeRide.stage === 'in_transit') {
+      this.activeRide.comfort = Math.max(20, this.activeRide.comfort - 15);
+      this.showToast(`擦碰提醒！车内乘客舒适度降至 ${this.activeRide.comfort}%`);
+      this.emit();
+      return;
+    }
+
+    if (!this.activeOrder) return;
 
     this.activeOrder.stability = Math.max(0, this.activeOrder.stability - 20);
     if (this.activeOrder.stability <= 0) {
@@ -301,6 +356,135 @@ export class GameLoopManager {
       this.showToast(`磕碰了一下！汤碗稳定度降至 ${this.activeOrder.stability}%`);
     }
     this.emit();
+  }
+
+  /**
+   * 单机网约车/顺风车派单（优先派发离玩家当前位置较近的订单，或按玩家指定单号接单）
+   */
+  startRideOrder(offerId?: string, playerPos?: { x: number; z: number }): RideOffer | null {
+    if (this.activeRide) {
+      this.showToast(`当前正在执行行程：${this.activeRide.offer.passengerName}`);
+      return null;
+    }
+    let chosen: RideOffer | undefined;
+    if (offerId) {
+      chosen = QUANZHOU_RIDE_OFFERS.find((o) => o.id === offerId);
+    } else if (playerPos) {
+      const sorted = [...QUANZHOU_RIDE_OFFERS].sort(
+        (a, b) =>
+          Math.hypot(a.pickupPos.x - playerPos.x, a.pickupPos.z - playerPos.z) -
+          Math.hypot(b.pickupPos.x - playerPos.x, b.pickupPos.z - playerPos.z)
+      );
+      chosen = sorted[this.rideOfferIdx % Math.min(3, sorted.length)];
+      this.rideOfferIdx++;
+    } else {
+      chosen = QUANZHOU_RIDE_OFFERS[this.rideOfferIdx++ % QUANZHOU_RIDE_OFFERS.length];
+    }
+    if (!chosen) return null;
+
+    const tripDist = Math.round(
+      Math.hypot(chosen.destPos.x - chosen.pickupPos.x, chosen.destPos.z - chosen.pickupPos.z)
+    );
+    this.activeRide = {
+      offer: chosen,
+      stage: 'to_pickup',
+      comfort: 100,
+      distanceMeters: tripDist,
+      elapsedSec: 0,
+    };
+    this.showToast(
+      `🚕 已接${chosen.tag}单！请跟随绿色光柱前往「${chosen.pickupName}」接 ${chosen.passengerName}`,
+      4.0
+    );
+    this.emit();
+    return chosen;
+  }
+
+  cancelRideOrder() {
+    if (!this.activeRide) return;
+    this.activeRide = null;
+    this.showToast('已取消当前网约车行程');
+    this.emit();
+  }
+
+  /**
+   * 实时检测网约车「抵达上车点接客」与「抵达终点结算车费」
+   */
+  checkRideProgress(px: number, pz: number, speedKmh: number): 'pickup' | 'dropoff' | null {
+    if (!this.activeRide) return null;
+    const { offer, stage } = this.activeRide;
+    if (stage === 'to_pickup') {
+      const d = Math.hypot(px - offer.pickupPos.x, pz - offer.pickupPos.z);
+      if (d < 18 && speedKmh < 42) {
+        this.activeRide.stage = 'in_transit';
+        this.showToast(
+          `👋 ${offer.passengerName} 已上车！请跟随橙色光柱平稳驶往「${offer.destName}」`,
+          4.2
+        );
+        this.emit();
+        return 'pickup';
+      }
+    } else {
+      const d = Math.hypot(px - offer.destPos.x, pz - offer.destPos.z);
+      if (d < 22 && speedKmh < 48) {
+        const tip = this.activeRide.comfort >= 85 ? offer.tipBonus : 0;
+        const total = offer.fare + tip;
+        this.coins += total;
+        this.xp += 45;
+        this.rideCount++;
+        const destName = offer.destName;
+        this.activeRide = null;
+        this.showToast(
+          tip > 0
+            ? `🏁 安全送达「${destName}」！五星好评含小费共赚 +${total} 闽南币`
+            : `🏁 送达「${destName}」！结算车费 +${total} 闽南币`,
+          4.2
+        );
+        this.emit();
+        return 'dropoff';
+      }
+    }
+    return null;
+  }
+
+  selectOrBuyCarPaint(paintId: string): CarPaintItem | null {
+    const item = CAR_PAINT_CATALOG.find((p) => p.id === paintId);
+    if (!item) return null;
+    if (!this.unlockedCarPaints.has(paintId)) {
+      if (this.coins < item.price) {
+        this.showToast(`闽南币不足！解锁「${item.name}」还需 ${item.price - this.coins} 币`);
+        return null;
+      }
+      this.coins -= item.price;
+      this.unlockedCarPaints.add(paintId);
+      this.showToast(`🎨 已解锁并喷涂「${item.name}」金属清漆！`);
+    } else {
+      this.showToast(`🎨 已切换超跑车漆「${item.name}」`);
+    }
+    this.currentCarPaint = paintId;
+    this.emit();
+    return item;
+  }
+
+  interactStreetSite(site: StreetSiteSpot): boolean {
+    if (this.coins < site.cost) {
+      this.showToast(`闽南币不足（需 ${site.cost} 币），去接一单顺风车或等个红灯吧！`);
+      return false;
+    }
+    this.coins -= site.cost;
+    if (site.kind === 'convenience') {
+      this.turboBuffLeft = 120;
+      this.xp += 20;
+    } else if (site.kind === 'teashop') {
+      if (this.activeOrder) this.activeOrder.stability = 100;
+      if (this.activeRide) this.activeRide.comfort = 100;
+      this.xp += 30;
+    } else {
+      this.xp += 35;
+    }
+    this.showToast(`✨ ${site.actionDesc}`);
+    this.emit();
+    return true;
   }
 
   checkDeliveryArrival(px: number, pz: number): boolean {
@@ -460,6 +644,16 @@ export class GameLoopManager {
         this.toast = null;
         dirty = true;
       }
+    }
+    if (this.turboBuffLeft > 0) {
+      const prevBuff = Math.ceil(this.turboBuffLeft);
+      this.turboBuffLeft = Math.max(0, this.turboBuffLeft - dt);
+      if (Math.ceil(this.turboBuffLeft) !== prevBuff && Math.ceil(this.turboBuffLeft) % 5 === 0) {
+        dirty = true;
+      }
+    }
+    if (this.activeRide) {
+      this.activeRide.elapsedSec += dt;
     }
     if (this.activeOrder) {
       const prevSec = Math.ceil(this.activeOrder.timeLeft);

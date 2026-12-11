@@ -71,6 +71,9 @@ export class MiniGtaController {
   private carSteerVisual = 0;
   private carPitchVisual = 0;
   private carWheels: THREE.Object3D[] = [];
+  private supercarPaintMat: THREE.MeshPhysicalMaterial | null = null;
+  private pendingCarPaintHex = 0xea580c;
+  private turboMult = 1.0;
 
   private colliders: ColliderBox[] = [];
   private extraColliders: ColliderBox[] = [];
@@ -543,6 +546,17 @@ export class MiniGtaController {
     this.playerXiaobaiGroup.add(body, strip, roof, cabin);
   }
 
+  public setCarPaintColor(hex: number) {
+    this.pendingCarPaintHex = hex;
+    if (this.supercarPaintMat) {
+      this.supercarPaintMat.color.setHex(hex);
+    }
+  }
+
+  public setTurboMultiplier(mult: number) {
+    this.turboMult = mult;
+  }
+
   public setYaw(yaw: number) {
     this.playerYaw = yaw;
     this.carDriveSpeed = 0;
@@ -690,13 +704,14 @@ export class MiniGtaController {
       this.carWheels = [];
 
       const orangeClearcoat = new THREE.MeshPhysicalMaterial({
-        color: 0xea580c,
+        color: this.pendingCarPaintHex,
         metalness: 0.45,
         roughness: 0.11,
         clearcoat: 1.0,
         clearcoatRoughness: 0.04,
         envMapIntensity: 1.95,
       });
+      this.supercarPaintMat = orangeClearcoat;
       const cabinDarkGlass = new THREE.MeshPhysicalMaterial({
         color: 0x060a12,
         metalness: 0.85,
@@ -1094,12 +1109,12 @@ export class MiniGtaController {
       } else if (this.isDrivingCar) {
         // 拟真跑车驾驶动力学：渐进油门/刹车、平滑转向角、车身加减速俯仰与过弯微侧倾、自动升降挡 (D1~D6)
         const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-        const maxFwd = isSprint ? 54 : 38;
+        const maxFwd = (isSprint ? 54 : 38) * this.turboMult;
         const throttle = -moveZ;
         const prevSpeed = this.carDriveSpeed;
 
         if (throttle > 0) {
-          const accel = this.carDriveSpeed < 0 ? 52 : isSprint ? 36 : 28;
+          const accel = (this.carDriveSpeed < 0 ? 52 : isSprint ? 36 : 28) * this.turboMult;
           this.carDriveSpeed = Math.min(maxFwd, this.carDriveSpeed + accel * dt);
         } else if (throttle < 0) {
           const decel = this.carDriveSpeed > 0.5 ? 48 : 14;
