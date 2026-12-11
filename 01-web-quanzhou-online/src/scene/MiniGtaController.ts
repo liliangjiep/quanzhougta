@@ -80,6 +80,7 @@ export class MiniGtaController {
   private extraColliders: ColliderBox[] = [];
   private elevatedDecks: ElevatedDeckPlatform[] = [];
   private elevationSampler: (x: number, z: number) => number = () => 0;
+  private waterSampler: (x: number, z: number) => boolean = () => false;
   private onImpact?: () => void;
   private velocityY = 0;
   private isGrounded = true;
@@ -199,6 +200,10 @@ export class MiniGtaController {
 
   setElevationSampler(fn: (x: number, z: number) => number) {
     this.elevationSampler = fn;
+  }
+
+  setWaterSampler(fn: (x: number, z: number) => boolean) {
+    this.waterSampler = fn;
   }
 
   private buildPixelPlayer() {
@@ -481,6 +486,26 @@ export class MiniGtaController {
         min: -85,
         max: 85,
         color: 0x6366f1,
+      },
+      {
+        name: '蟳埔簪花阿婆',
+        dialog: '“来蟳埔看千年蚝壳厝，吃碗刚上岸的鲜蚝面线糊再出海吹风咯！”',
+        x: 7322,
+        z: 2196,
+        axis: 'x' as const,
+        min: 7304,
+        max: 7348,
+        color: 0xf43f5e,
+      },
+      {
+        name: '清源山茶客老林',
+        dialog: '“老君岩道法自然，站在这半山石埕可以俯瞰整座刺桐古城！”',
+        x: 614,
+        z: -1750,
+        axis: 'x' as const,
+        min: 598,
+        max: 634,
+        color: 0x0ea5e9,
       },
     ];
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf7cfa8 });
@@ -934,7 +959,7 @@ export class MiniGtaController {
     }
 
     if (!this.warshipSpawned) {
-      this.playerWarshipGroup.position.set(3500, -0.1, 2520);
+      this.playerWarshipGroup.position.set(3620, 0.12, 2320);
       this.playerYaw = Math.PI / 2;
       this.playerWarshipGroup.rotation.y = this.playerYaw - Math.PI / 2;
       this.warshipSpawned = true;
@@ -1030,10 +1055,10 @@ export class MiniGtaController {
   }
 
   /**
-   * 精确地面高度计算（支持 86m/52m 高空豪宅玻璃观景露台、泉州湾跨海大桥引坡与主桥面、以及 14×10km DEM 海拔）
+   * 精确地面高度计算（支持 86m/52m 高空豪宅露台、泉州湾跨海大桥、晋江大桥、洛阳古桥、蟳埔海港木栈桥、跨江高架及 14×10km DEM 海拔）
    */
   public getFloorHeight(x: number, z: number): number {
-    // 1. 高空海景豪宅悬挑露台检测（当角色身处高空露台层时，稳稳托住角色漫步）
+    // 1. 高空海景豪宅悬挑露台检测
     const curY = this.playerGroup.position.y;
     for (const dk of this.elevatedDecks) {
       if (
@@ -1056,11 +1081,52 @@ export class MiniGtaController {
       return 9.58;
     }
 
+    // 3. 泉州晋江大桥（挂载于 x=3110, y=0.3, z=2198, rotY=0：北引桥 2198..2224，主桥面 2224..2424 高 6.82m，南引桥 2424..2458）
+    if (Math.abs(x - 3110) <= 7.8 && z >= 2198 && z <= 2458) {
+      const northLand = Math.max(0.45, this.elevationSampler(3110, 2196));
+      const southLand = Math.max(0.45, this.elevationSampler(3110, 2460));
+      if (z < 2224) {
+        const t = (z - 2198) / 26.0;
+        return northLand + t * (6.82 - northLand);
+      }
+      if (z <= 2424) {
+        return 6.82;
+      }
+      const t = (2458 - z) / 34.0;
+      return southLand + t * (6.82 - southLand);
+    }
+
+    // 4. 北宋洛阳古桥（挂载于 x=8814, y=0, z=-4275, rotY=0：北石阶 -4355..-4335，宋石桥面 -4335..-4215 高 3.68m，南石阶 -4215..-4195）
+    if (Math.abs(x - 8814) <= 3.6 && z >= -4355 && z <= -4195) {
+      if (z < -4335) {
+        const t = (z + 4355) / 20.0;
+        return 1.54 + t * (3.68 - 1.54);
+      }
+      if (z <= -4215) {
+        return 3.68;
+      }
+      const t = (-4195 - z) / 20.0;
+      return 1.54 + t * (3.68 - 1.54);
+    }
+
+    // 5. 蟳埔渔港观海木栈桥 (x=7330 ± 4.3, z=2325..2416)
+    if (Math.abs(x - 7330) <= 4.3 && z >= 2325 && z <= 2416) {
+      return 1.72;
+    }
+
     const base = this.elevationSampler(x, z);
     if (x >= 5235 && x <= 6155 && Math.abs(z - 2590) <= 16.5) {
       return base + 0.22;
     }
-    return base;
+
+    // 6. 全城 OSM 跨江大桥（刺桐大桥/田安大桥/泉州大桥/笋江桥）托举与水面防坠底保护
+    if (this.waterSampler(x, z) || base < -0.25) {
+      if (curY >= 3.2) {
+        return 5.96;
+      }
+      return 0.22;
+    }
+    return base + 0.16;
   }
 
   private resolveCollisions(nx: number, nz: number): [number, number] {
@@ -1124,18 +1190,21 @@ export class MiniGtaController {
         if (isMoving) {
           const inputAngle = Math.atan2(moveX, moveZ);
           this.playerYaw = cameraYaw + inputAngle;
-          const shipSpeed = 35;
-          const nx = THREE.MathUtils.clamp(
+          const shipSpeed = 38;
+          const candX = THREE.MathUtils.clamp(
             this.playerWarshipGroup.position.x + Math.sin(this.playerYaw) * shipSpeed * dt,
-            1200,
+            -3200,
             9800
           );
-          const nz = THREE.MathUtils.clamp(
+          const candZ = THREE.MathUtils.clamp(
             this.playerWarshipGroup.position.z + Math.cos(this.playerYaw) * shipSpeed * dt,
-            1500,
-            3900
+            -3800,
+            4200
           );
-          this.playerWarshipGroup.position.set(nx, -0.1, nz);
+          // 仅允许驱逐舰在晋江/泉州湾真实深水航道内航行，防止冲上陆地穿模
+          if (this.waterSampler(candX, candZ) || this.elevationSampler(candX, candZ) < 0.0) {
+            this.playerWarshipGroup.position.set(candX, 0.12, candZ);
+          }
           this.playerWarshipGroup.rotation.y = this.playerYaw - Math.PI / 2;
         }
         this.playerGroup.position.set(
@@ -1364,6 +1433,7 @@ export class MiniGtaController {
       c.group.position.x += c.dir * c.currentSpeed * dt;
       if (c.dir === 1 && c.group.position.x > c.maxPos) c.group.position.x = c.minPos;
       if (c.dir === -1 && c.group.position.x < c.minPos) c.group.position.x = c.maxPos;
+      c.group.position.y = this.elevationSampler(c.group.position.x, c.group.position.z) + 0.16;
     }
 
     for (const n of this.npcs) {
@@ -1375,6 +1445,7 @@ export class MiniGtaController {
         n.dir = 1;
         n.group.rotation.y = Math.PI / 2;
       }
+      n.group.position.y = this.elevationSampler(n.group.position.x, n.group.position.z) + 0.16;
       const t = performance.now() * 0.007;
       n.leftLeg.rotation.x = Math.sin(t) * 0.45;
       n.rightLeg.rotation.x = -Math.sin(t) * 0.45;

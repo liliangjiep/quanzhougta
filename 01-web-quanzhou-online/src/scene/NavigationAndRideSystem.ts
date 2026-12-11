@@ -194,7 +194,7 @@ export class NavigationAndRideVisuals {
       x: number;
       z: number;
       groundY: number;
-      kind: 'pickup' | 'dropoff' | 'delivery';
+      kind: 'pickup' | 'dropoff' | 'delivery' | 'waypoint';
     } | null
   ) {
     if (!target) {
@@ -206,8 +206,13 @@ export class NavigationAndRideVisuals {
     this.beaconGroup.visible = true;
     this.beaconGroup.position.set(target.x, target.groundY, target.z);
 
-    // 接乘客用翠绿光柱，送客终点/外卖终点用暖金橙光柱
-    const hex = target.kind === 'pickup' ? 0x10b981 : 0xf97316;
+    // 接乘客用翠绿光柱，地图自由导航用冰川蓝光柱，送客终点/外卖终点用暖金橙光柱
+    const hex =
+      target.kind === 'pickup'
+        ? 0x10b981
+        : target.kind === 'waypoint'
+        ? 0x38bdf8
+        : 0xf97316;
     this.beaconMat.color.setHex(hex);
     this.ringMat.color.setHex(hex);
     this.gpsArrowMat.color.setHex(hex);

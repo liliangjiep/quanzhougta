@@ -28,8 +28,8 @@ export const QUANZHOU_PROPERTIES: PropertyListing[] = [
     desc: '推门可见开元寺双塔，配闽南红砖茶庭石桌与私家停车坪（每分钟租金 +18币）',
     price: 160,
     rentPerMin: 18,
-    spawnPos: { x: -196, y: 0.4, z: -53 },
-    lookTarget: { x: -240, y: 12, z: -85 },
+    spawnPos: { x: -196, y: 5.75, z: -53 },
+    lookTarget: { x: -240, y: 16, z: -85 },
   },
   {
     id: 'wanda_sky_deck',

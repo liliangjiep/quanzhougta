@@ -1,20 +1,38 @@
 import { useEffect, useRef } from 'react';
-import { LANDMARK_STAMPS, DeliveryOrder } from '../scene/GameLoopManager';
+import { CustomWaypoint, DeliveryOrder, LANDMARK_STAMPS } from '../scene/GameLoopManager';
 import type { ActiveRideState } from '../scene/NavigationAndRideSystem';
 import { QUANZHOU_STREET_SITES } from '../scene/StreetStoresAndPerformers';
+import {
+  JINJIANG_MAIN_CHANNEL,
+  LUOYANG_RIVER_CHANNEL,
+} from '../scene/QuanzhouTerrainAndWater';
 
 interface Props {
   playerPos: { x: number; z: number };
+  playerYaw: number;
   unlockedLandmarks: string[];
   activeOrder: DeliveryOrder | null;
   activeRide?: ActiveRideState | null;
-  onTeleport?: (x: number, z: number) => void;
+  customWaypoint?: CustomWaypoint | null;
+  loadedRoads?: [number, [number, number][]][];
+  waterPolygons?: { name: string; pts: [number, number][] }[];
+  onOpenWorldMap?: () => void;
 }
 
 /**
- * 沉浸式左下角街道雷达小地图（1:1 对标参考视频与《网上南宁》深墨绿半透明车载雷达 + 接客/外卖引导线）
+ * 沉浸式左下角真实 OSM 路网水系车载雷达小地图（点击或按 M 打开 14×10km 全城交互大地图）
  */
-export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder, activeRide }: Props) {
+export function MiniMapRadar({
+  playerPos,
+  playerYaw,
+  unlockedLandmarks,
+  activeOrder,
+  activeRide,
+  customWaypoint,
+  loadedRoads,
+  waterPolygons,
+  onOpenWorldMap,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -27,22 +45,22 @@ export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder, active
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // 局部车载导航缩放视图（以玩家为中心展示周围 2.6km × 1.8km 街区与地标方位）
-    const spanX = 2800;
-    const spanZ = 1950;
+    // 局部高精车载导航视图（1.5km × 1.05km 街区尺度，清晰显示周围每一条真实 OSM 道路）
+    const spanX = 1560;
+    const spanZ = 1060;
     const toRadar = (wx: number, wz: number): [number, number] => [
       w * 0.5 + ((wx - playerPos.x) / spanX) * w,
       h * 0.5 + ((wz - playerPos.z) / spanZ) * h,
     ];
 
-    // 深墨绿雷达底盘
+    // 1. 深墨绿车载雷达底盘
     ctx.fillStyle = '#071a18';
     ctx.fillRect(0, 0, w, h);
 
-    // 街道比例尺细网格（随玩家位置实时滚动！）
-    ctx.strokeStyle = 'rgba(45, 212, 191, 0.13)';
+    // 2. 比例尺网格
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.10)';
     ctx.lineWidth = 1;
-    const gridStep = 400;
+    const gridStep = 300;
     const startGx = Math.floor((playerPos.x - spanX * 0.5) / gridStep) * gridStep;
     for (let gx = startGx; gx <= playerPos.x + spanX * 0.5; gx += gridStep) {
       const [sx] = toRadar(gx, playerPos.z);
@@ -60,74 +78,129 @@ export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder, active
       ctx.stroke();
     }
 
-    // 晋江主航道水域带
-    ctx.strokeStyle = 'rgba(14, 165, 233, 0.36)';
-    ctx.lineWidth = 14;
-    ctx.beginPath();
-    const riverPts: [number, number][] = [
-      [-3200, 1300],
-      [-500, 1450],
-      [1500, 2100],
-      [3500, 2500],
-      [6500, 3100],
-      [9800, 3200],
-    ];
-    riverPts.forEach(([rx, rz], idx) => {
-      const [mx, my] = toRadar(rx, rz);
-      if (idx === 0) ctx.moveTo(mx, my);
-      else ctx.lineTo(mx, my);
-    });
-    ctx.stroke();
+    // 3. 真实水系渲染（泉州湾海域 + 晋江/洛阳江连续航道 + 西湖/东湖等内陆湖泊）
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
+    const [bayX0, bayY0] = toRadar(6165, 2160);
+    const [bayX1, bayY1] = toRadar(8600, 3800);
+    ctx.fillRect(bayX0, bayY0, bayX1 - bayX0, bayY1 - bayY0);
 
-    // 城市主干道骨架示意线（西街-东街、中山路、刺桐路、东海滨海CBD大道）
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
-    ctx.lineWidth = 2.4;
-    const arterials: [[number, number], [number, number]][] = [
-      [[-1200, -45], [1600, -10]],
-      [[0, -1100], [35, 1600]],
-      [[1480, -600], [3110, 2293]],
-      [[3110, 2293], [5250, 2590]],
-      [[5235, 2590], [6300, 2590]],
-    ];
-    for (const [p0, p1] of arterials) {
-      const [x0, y0] = toRadar(p0[0], p0[1]);
-      const [x1, y1] = toRadar(p1[0], p1[1]);
+    if (waterPolygons && waterPolygons.length > 0) {
+      for (const poly of waterPolygons) {
+        const p0 = poly.pts[0];
+        if (Math.abs(p0[0] - playerPos.x) > spanX * 1.4 && Math.abs(p0[1] - playerPos.z) > spanZ * 1.4) {
+          continue;
+        }
+        ctx.beginPath();
+        for (let i = 0; i < poly.pts.length; i++) {
+          const [sx, sy] = toRadar(poly.pts[i][0], poly.pts[i][1]);
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.44)';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const channel of [JINJIANG_MAIN_CHANNEL, LUOYANG_RIVER_CHANNEL]) {
+      ctx.lineWidth = channel === JINJIANG_MAIN_CHANNEL ? 22 : 12;
       ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
+      channel.forEach((pt, idx) => {
+        const [mx, my] = toRadar(pt.x, pt.z);
+        if (idx === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
       ctx.stroke();
     }
 
-    // 10 大泉州世遗与核心地标点
+    // 4. 实时绘制周围已加载 OSM 瓦片的真实街道网络！
+    if (loadedRoads && loadedRoads.length > 0) {
+      for (const [lvl, pts] of loadedRoads) {
+        if (pts.length < 2) continue;
+        ctx.strokeStyle =
+          lvl === 0
+            ? 'rgba(226, 232, 240, 0.72)'
+            : lvl === 1
+            ? 'rgba(148, 163, 184, 0.56)'
+            : 'rgba(100, 116, 139, 0.34)';
+        ctx.lineWidth = lvl === 0 ? 2.4 : lvl === 1 ? 1.6 : 0.9;
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const [rx, ry] = toRadar(pts[i][0], pts[i][1]);
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // 东海滨海大道、跨海大桥与蟳埔沿海景观路高亮干线
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.68)';
+    ctx.lineWidth = 2.4;
+    const highlightCorridors: [number, number][][] = [
+      [
+        [5235, 2590],
+        [6475, 2590],
+      ],
+      [
+        [6035, 2542],
+        [6260, 2450],
+        [6680, 2320],
+        [7080, 2210],
+        [7330, 2170],
+      ],
+    ];
+    for (const seg of highlightCorridors) {
+      ctx.beginPath();
+      seg.forEach(([px, pz], idx) => {
+        const [sx, sy] = toRadar(px, pz);
+        if (idx === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      ctx.stroke();
+    }
+
+    // 5. 13 大泉州地标点
     for (const lm of LANDMARK_STAMPS) {
       const [lx, ly] = toRadar(lm.x, lm.z);
       if (lx < -6 || lx > w + 6 || ly < -6 || ly > h + 6) continue;
       const unlocked = unlockedLandmarks.includes(lm.id);
       ctx.fillStyle = unlocked ? '#34d399' : '#fbbf24';
       ctx.beginPath();
-      ctx.arc(lx, ly, 3.0, 0, Math.PI * 2);
+      ctx.arc(lx, ly, 3.1, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 沿街美宜佳便利店 / 老字号茶铺 / 街头艺人青蓝标点
+    // 沿街美宜佳便利店 / 老字号茶铺 / 街头艺人
     for (const st of QUANZHOU_STREET_SITES) {
       const [sx, sy] = toRadar(st.x, st.z);
       if (sx < -4 || sx > w + 4 || sy < -4 || sy > h + 4) continue;
       ctx.fillStyle = st.kind === 'performer' ? '#c084fc' : '#38bdf8';
       ctx.beginPath();
-      ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
     const cx = w * 0.5;
     const cy = h * 0.5;
 
-    // 网约车接客/送客或外卖配送引导虚线
+    // 6. 网约车接客/送客、外卖配送或自由 GPS 标点引导虚线
+    let guideTarget: { x: number; z: number; color: string } | null = null;
     if (activeRide) {
       const isPickup = activeRide.stage === 'to_pickup';
       const tp = isPickup ? activeRide.offer.pickupPos : activeRide.offer.destPos;
-      const [tx, ty] = toRadar(tp.x, tp.z);
-      ctx.strokeStyle = isPickup ? '#10b981' : '#f97316';
+      guideTarget = { x: tp.x, z: tp.z, color: isPickup ? '#10b981' : '#f97316' };
+    } else if (activeOrder) {
+      guideTarget = { x: activeOrder.targetPos.x, z: activeOrder.targetPos.z, color: '#fb7185' };
+    } else if (customWaypoint) {
+      guideTarget = { x: customWaypoint.x, z: customWaypoint.z, color: '#38bdf8' };
+    }
+
+    if (guideTarget) {
+      const [tx, ty] = toRadar(guideTarget.x, guideTarget.z);
+      ctx.strokeStyle = guideTarget.color;
       ctx.setLineDash([4, 3]);
       ctx.lineWidth = 1.9;
       ctx.beginPath();
@@ -136,49 +209,58 @@ export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder, active
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = isPickup ? '#34d399' : '#fb923c';
+      ctx.fillStyle = guideTarget.color;
       ctx.beginPath();
-      ctx.arc(tx, ty, 3.8, 0, Math.PI * 2);
+      ctx.arc(THREE.clampFallback(tx, 5, w - 5), THREE.clampFallback(ty, 5, h - 5), 3.6, 0, Math.PI * 2);
       ctx.fill();
-    } else if (activeOrder) {
-      const [tx, ty] = toRadar(activeOrder.targetPos.x, activeOrder.targetPos.z);
-      ctx.strokeStyle = '#fb7185';
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-      ctx.setLineDash([]);
     }
 
-    // 玩家中心光标与雷达扫描光晕
-    ctx.fillStyle = 'rgba(45, 212, 191, 0.24)';
+    // 7. 玩家朝向视野扇区 + 箭头光标
+    const dirX = Math.sin(playerYaw);
+    const dirY = Math.cos(playerYaw);
+    const headingAng = Math.atan2(dirY, dirX);
+
+    ctx.fillStyle = 'rgba(45, 212, 191, 0.22)';
     ctx.beginPath();
-    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 17, headingAng - 0.46, headingAng + 0.46);
+    ctx.closePath();
     ctx.fill();
 
     ctx.fillStyle = '#2dd4bf';
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(cx, cy, 3.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  }, [playerPos.x, playerPos.z, unlockedLandmarks, activeOrder, activeRide]);
+  }, [
+    playerPos.x,
+    playerPos.z,
+    playerYaw,
+    unlockedLandmarks,
+    activeOrder,
+    activeRide,
+    customWaypoint,
+    loadedRoads,
+    waterPolygons,
+  ]);
 
   return (
     <div
+      onClick={onOpenWorldMap}
+      title="点击或按 M 打开 14×10km 全城交互大地图"
       style={{
         borderRadius: 8,
         overflow: 'hidden',
-        border: '1px solid rgba(45, 212, 191, 0.32)',
-        background: 'rgba(7, 26, 24, 0.86)',
+        border: '1px solid rgba(45, 212, 191, 0.36)',
+        background: 'rgba(7, 26, 24, 0.88)',
         boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
         backdropFilter: 'blur(6px)',
+        cursor: 'pointer',
       }}
     >
-      <canvas ref={canvasRef} width={148} height={96} style={{ display: 'block' }} />
+      <canvas ref={canvasRef} width={164} height={106} style={{ display: 'block' }} />
       <div
         style={{
           fontSize: 10,
@@ -186,13 +268,21 @@ export function MiniMapRadar({ playerPos, unlockedLandmarks, activeOrder, active
           padding: '2px 7px',
           display: 'flex',
           justifyContent: 'space-between',
-          background: 'rgba(4, 15, 14, 0.85)',
+          background: 'rgba(4, 15, 14, 0.88)',
           fontFamily: 'monospace',
         }}
       >
-        <span>14×10km 泉州</span>
-        <span>{Math.round(playerPos.x)},{Math.round(playerPos.z)}</span>
+        <span>🗺️全城地图(M)</span>
+        <span>
+          {Math.round(playerPos.x)},{Math.round(playerPos.z)}
+        </span>
       </div>
     </div>
   );
 }
+
+const THREE = {
+  clampFallback(v: number, min: number, max: number): number {
+    return Math.max(min, Math.min(max, v));
+  },
+};

@@ -8,10 +8,10 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createArchitecturalTextures, ArchitecturalTextures } from './ProceduralTextures';
-import { QuanzhouCompactCity } from './QuanzhouCompactCity';
 import { QuanzhouTerrainAndWater } from './QuanzhouTerrainAndWater';
 import { OsmTileWorld } from './OsmTileWorld';
 import { QuanzhouShowcaseBoulevard } from './QuanzhouShowcaseBoulevard';
+import { QuanzhouWorldLandmarksAndFX } from './QuanzhouWorldLandmarksAndFX';
 import { updateAllFacadeMaterials } from './FacadeInteriorShader';
 import { buildQuanzhouRoadSignsGroup, getQuanzhouLocationLabel } from './QuanzhouSignposts';
 import { CORE_QUANZHOU_INTERSECTIONS, TrafficSignalSystem } from './TrafficSignalSystem';
@@ -19,6 +19,7 @@ import { MiniGtaController } from './MiniGtaController';
 import {
   CAR_PAINT_CATALOG,
   CharacterProfile,
+  CustomWaypoint,
   GameLoopManager,
   GameSnapshot,
   HatItem,
@@ -55,6 +56,7 @@ export interface HudState {
   gearLabel: string;
   locationLabel: string;
   playerPos: { x: number; z: number };
+  playerYaw: number;
   nearbyPrompt: string | null;
   weather: WeatherKind;
   soundMuted: boolean;
@@ -78,10 +80,10 @@ export class QuanzhouPreviewScene {
   private controls: OrbitControls;
 
   private textures: ArchitecturalTextures;
-  private city: QuanzhouCompactCity;
   private terrainWater: QuanzhouTerrainAndWater;
   private osmWorld: OsmTileWorld;
   private boulevard: QuanzhouShowcaseBoulevard | null = null;
+  private worldFX: QuanzhouWorldLandmarksAndFX | null = null;
   private trafficSignals: TrafficSignalSystem | null = null;
   private streetSites: StreetStoresAndPerformers | null = null;
   private timeTrial: CoastalTimeTrialSystem | null = null;
@@ -115,12 +117,12 @@ export class QuanzhouPreviewScene {
   private hudSyncTimer = 0;
   private nearbyPrompt: string | null = null;
   private onHudUpdate?: (hud: HudState) => void;
-  private onPanelHotkey?: (panel: 'task' | 'wardrobe' | 'ride') => void;
+  private onPanelHotkey?: (panel: 'task' | 'wardrobe' | 'ride' | 'map' | 'stall') => void;
 
   constructor(
     container: HTMLElement,
     onHudUpdate?: (hud: HudState) => void,
-    onPanelHotkey?: (panel: 'task' | 'wardrobe' | 'ride') => void
+    onPanelHotkey?: (panel: 'task' | 'wardrobe' | 'ride' | 'map' | 'stall') => void
   ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
@@ -169,36 +171,45 @@ export class QuanzhouPreviewScene {
 
     this.setupLightsAndGround();
 
-    this.city = new QuanzhouCompactCity(this.textures);
-
-    // 1. 严格 1:1 真实泉州 DEM 山体地形 + 104 块水系 + 74 块公园 + 30 块公共广场
+    // 1. 严格 1:1 真实泉州 DEM 山体地形 + 连续晋江/洛阳江/泉州湾水系 + 贴地湖泊公园广场
     this.terrainWater = new QuanzhouTerrainAndWater(this.textures);
     this.scene.add(this.terrainWater.group);
 
-    // 2. 14km × 10km 1:1 真实泉州 OSM 流式瓦片世界（贴图建筑 + 屋顶 + 路网标线 + 路灯行道树）
+    // 2. 14km × 10km 1:1 真实泉州 OSM 流式瓦片世界（防河道长楼 + 跨江自动高架桥墩 + 3D 假室内高楼/骑楼）
     this.osmWorld = new OsmTileWorld(this.textures, (x, z) =>
       this.terrainWater.getElevationAt(x, z)
     );
+    this.osmWorld.setWaterQueries(
+      (x, z) => this.terrainWater.isWaterAt(x, z),
+      (x, z) => this.terrainWater.isWaterOrParkAt(x, z)
+    );
     this.osmWorld.setExclusionZones([
-      { x: 0, z: 0, r: 22 },
-      { x: -363.5, z: -200.4, r: 26 },
+      { x: 0, z: 0, r: 24 },
+      { x: -236, z: -40, r: 11 },
+      { x: -196, z: -54, r: 11 },
+      { x: -363.5, z: -200.4, r: 28 },
       { x: -545.2, z: -200.4, r: 28 },
-      { x: -454, z: -210, r: 58 },
-      { x: 343.3, z: 489.8, r: 30 },
-      { x: 525, z: 479, r: 28 },
-      { x: 30.3, z: 1224.5, r: 36 },
-      { x: 1480, z: 1480, r: 50 },
-      { x: 5320, z: 2590, r: 145 },
-      { x: 5490, z: 2590, r: 145 },
-      { x: 5660, z: 2590, r: 145 },
-      { x: 5830, z: 2590, r: 145 },
+      { x: -454, z: -210, r: 124 },
+      { x: 343.3, z: 489.8, r: 32 },
+      { x: 525, z: 479, r: 30 },
+      { x: 30.3, z: 1224.5, r: 38 },
+      { x: 1480, z: 1480, r: 62 },
+      { x: 1480, z: 1875, r: 38 },
+      { x: 3110, z: 2320, r: 145 },
+      { x: 5270, z: 2590, r: 145 },
+      { x: 5390, z: 2590, r: 145 },
+      { x: 5510, z: 2590, r: 145 },
+      { x: 5630, z: 2590, r: 145 },
+      { x: 5750, z: 2590, r: 145 },
+      { x: 5870, z: 2590, r: 145 },
       { x: 5990, z: 2590, r: 145 },
+      { x: 6100, z: 2590, r: 145 },
       { x: 5960, z: 2660, r: 48 },
-      { x: 6088, z: 2649.4, r: 55 },
-      { x: 6315, z: 2590, r: 170 },
-      { x: 7330, z: 2204, r: 45 },
-      { x: -920, z: -2680, r: 35 },
-      { x: 8814, z: -4274.7, r: 65 },
+      { x: 6088, z: 2649.4, r: 58 },
+      { x: 6315, z: 2590, r: 175 },
+      { x: 7330, z: 2225, r: 105 },
+      { x: 618, z: -1765, r: 58 },
+      { x: 8814, z: -4275, r: 95 },
       ...CORE_QUANZHOU_INTERSECTIONS.map((it) => ({ x: it.x, z: it.z, r: 17 })),
     ]);
     this.scene.add(this.osmWorld.group, this.realLandmarksGroup);
@@ -209,6 +220,7 @@ export class QuanzhouPreviewScene {
       this.gameLoop.handleCollisionImpact();
     });
     this.gtaController.setElevationSampler((x, z) => this.terrainWater.getElevationAt(x, z));
+    this.gtaController.setWaterSampler((x, z) => this.terrainWater.isWaterAt(x, z));
     const initSnap = this.gameLoop.getSnapshot();
     this.gtaController.applyProfileAppearance(
       initSnap.profile.skinColor,
@@ -229,6 +241,9 @@ export class QuanzhouPreviewScene {
       this.boulevard = new QuanzhouShowcaseBoulevard(this.textures, (x, z) =>
         this.terrainWater.getElevationAt(x, z)
       );
+      this.worldFX = new QuanzhouWorldLandmarksAndFX(this.textures, (x, z) =>
+        this.terrainWater.getElevationAt(x, z)
+      );
       this.trafficSignals = new TrafficSignalSystem((x, z) =>
         this.terrainWater.getElevationAt(x, z)
       );
@@ -244,6 +259,7 @@ export class QuanzhouPreviewScene {
       this.gtaController.setElevatedDecks(this.housingVisuals.elevatedDecks);
       this.scene.add(
         this.boulevard.group,
+        this.worldFX.group,
         this.trafficSignals.group,
         this.streetSites.group,
         this.timeTrial.group,
@@ -378,13 +394,50 @@ export class QuanzhouPreviewScene {
     placeGlb('/models/qingjing-mosque.glb', 343.3, 489.8, 0);
     placeGlb('/models/guanyue-temple.glb', 525, 479, 0);
     placeGlb('/models/tianhou-palace.glb', 30.3, 1224.5, 0);
-    placeGlb('/models/luoyang-bridge.glb', 8814, -4274.7, 0.35);
     placeGlb('/models/mall-plaza.glb', 1480, 1480, 0);
     placeGlb('/models/mall-plaza.glb', 5960, 2660, 0.2);
-    placeGlb('/models/bridge.glb', 3109.6, 2293.2, 0.55);
-    placeGlb('/models/warship.glb', 3750, 2580, 0.25, -0.15);
-    placeGlb('/models/laojun-rock.glb', -920, -2680, 0);
-    placeGlb('/models/xunpu-oyster-house.glb', 7330, 2204, 0);
+    placeGlb('/models/laojun-rock.glb', 618, -1765, 0, 0.2);
+    placeGlb('/models/xunpu-oyster-house.glb', 7330, 2204, 0, 0.16);
+
+    // 晋江大桥（固定基准高程 y=0.3m, rotY=0 横跨 z=2310 晋江深水主航道，南北引桥双向无缝通车）
+    void loader.loadAsync('/models/bridge.glb').then((gltf) => {
+      const jjBridge = gltf.scene;
+      jjBridge.position.set(3110, 0.3, 2198);
+      jjBridge.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      this.realLandmarksGroup.add(jjBridge);
+    }).catch(() => {});
+
+    // 晋江下游主航道巡航驱逐舰地标（紧邻晋江大桥东侧蔚蓝江面）
+    void loader.loadAsync('/models/warship.glb').then((gltf) => {
+      const ship = gltf.scene;
+      ship.position.set(3750, 0.12, 2330);
+      ship.rotation.y = 0.06;
+      ship.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      this.realLandmarksGroup.add(ship);
+    }).catch(() => {});
+
+    // 北宋洛阳古桥（固定水面基准 y=0.0m, rotY=0 横跨 z=-4275 洛阳江入海口航道，南北接宋代石阶与蔡襄牌坊）
+    void loader.loadAsync('/models/luoyang-bridge.glb').then((gltf) => {
+      const lyBridge = gltf.scene;
+      lyBridge.position.set(8814, 0.0, -4275);
+      lyBridge.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      this.realLandmarksGroup.add(lyBridge);
+    }).catch(() => {});
 
     // 泉州湾跨海大桥（固定基准高程 y=1.0m，使西侧 -160m 引桥在 x=6155 与东海滨海 CBD 大道无缝平顺衔接！）
     void loader.loadAsync('/models/quanzhou-bay-bridge.glb').then((gltf) => {
@@ -423,7 +476,6 @@ export class QuanzhouPreviewScene {
 
   setTimeOfDay(time: TimeOfDay) {
     this.timeOfDay = time;
-    this.city.setTimeOfDay(time);
     this.terrainWater.setTimeOfDay(time);
     this.osmWorld.setTimeOfDay(time);
     this.boulevard?.setTimeOfDay(time);
@@ -601,7 +653,13 @@ export class QuanzhouPreviewScene {
     }
     this.cameraMode = 'gta';
     this.cameraTween = null;
+    // 先复位高度再采样，避免从 86m 云端豪宅传送至地面小院时沿用高空层判定
     this.gtaController.playerGroup.position.set(prop.spawnPos.x, prop.spawnPos.y, prop.spawnPos.z);
+    const actualY =
+      prop.spawnPos.y > 30
+        ? prop.spawnPos.y
+        : Math.max(prop.spawnPos.y, this.gtaController.getFloorHeight(prop.spawnPos.x, prop.spawnPos.z));
+    this.gtaController.playerGroup.position.set(prop.spawnPos.x, actualY, prop.spawnPos.z);
     const yawToView = Math.atan2(
       prop.lookTarget.x - prop.spawnPos.x,
       prop.lookTarget.z - prop.spawnPos.z
@@ -611,10 +669,14 @@ export class QuanzhouPreviewScene {
     this.controls.maxDistance = 22;
     this.camera.position.set(
       prop.spawnPos.x - Math.sin(yawToView) * 5.2,
-      prop.spawnPos.y + 2.6,
+      actualY + 2.6,
       prop.spawnPos.z - Math.cos(yawToView) * 5.2
     );
-    this.controls.target.set(prop.spawnPos.x + Math.sin(yawToView) * 4, prop.spawnPos.y + 1.6, prop.spawnPos.z + Math.cos(yawToView) * 4);
+    this.controls.target.set(
+      prop.spawnPos.x + Math.sin(yawToView) * 4,
+      actualY + 1.6,
+      prop.spawnPos.z + Math.cos(yawToView) * 4
+    );
     this.controls.update();
     this.osmWorld.updateAround(prop.spawnPos.x, prop.spawnPos.z, 2);
     this.emitHud();
@@ -650,11 +712,32 @@ export class QuanzhouPreviewScene {
     this.emitHud();
   }
 
+  public getLoadedRoads(): [number, [number, number][]][] {
+    return this.osmWorld.getLoadedRoads();
+  }
+
+  public getWaterPolygons(): { name: string; pts: [number, number][] }[] {
+    return this.terrainWater.waterPolygons;
+  }
+
+  public setCustomWaypoint(wp: CustomWaypoint | null) {
+    this.gameLoop.setCustomWaypoint(wp);
+    if (wp) {
+      this.audioWeather.playChime('pickup');
+    }
+    this.emitHud();
+  }
+
+  public serveMianxianhuBowl(customerName: string, earnedCoins: number, combo: number) {
+    this.audioWeather.playChime('coin');
+    this.gameLoop.rewardStallServe(customerName, earnedCoins, combo);
+    this.emitHud();
+  }
+
   private emitHud() {
     const snap = this.gameLoop.getSnapshot();
     const p = this.gtaController.playerGroup.position;
     const elev = this.terrainWater.getElevationAt(p.x, p.z);
-    this.city.setDeliveryTarget(snap.activeOrder ? snap.activeOrder.targetPos : null);
 
     let navTargetDist: number | null = null;
     if (snap.activeRide) {
@@ -666,6 +749,10 @@ export class QuanzhouPreviewScene {
     } else if (snap.activeOrder) {
       navTargetDist = Math.round(
         Math.hypot(snap.activeOrder.targetPos.x - p.x, snap.activeOrder.targetPos.z - p.z)
+      );
+    } else if (snap.customWaypoint) {
+      navTargetDist = Math.round(
+        Math.hypot(snap.customWaypoint.x - p.x, snap.customWaypoint.z - p.z)
       );
     }
 
@@ -682,6 +769,7 @@ export class QuanzhouPreviewScene {
       gearLabel: this.gtaController.currentGear,
       locationLabel: getQuanzhouLocationLabel(p.x, p.z, elev),
       playerPos: { x: p.x, z: p.z },
+      playerYaw: this.gtaController.playerGroup.rotation.y,
       nearbyPrompt: this.nearbyPrompt,
       weather: this.audioWeather?.weather ?? 'drizzle',
       soundMuted: this.audioWeather?.soundMuted ?? false,
@@ -805,9 +893,9 @@ export class QuanzhouPreviewScene {
 
     const presets: Record<AerialPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
       overview: { pos: [-260, 260, 420], target: [0, 10, -100] },
-      kaiyuan: { pos: [-260, 95, -20], target: [-454, 18, -200] },
-      weststreet: { pos: [-90, 48, 35], target: [-242, 8, -45] },
-      bridge: { pos: [2860, 120, 2060], target: [3110, 12, 2293] },
+      kaiyuan: { pos: [-280, 105, -25], target: [-454, 22, -205] },
+      weststreet: { pos: [-110, 52, 35], target: [-242, 12, -45] },
+      bridge: { pos: [2920, 115, 2140], target: [3110, 18, 2320] },
       ferris: { pos: [5910, 95, 2470], target: [6088, 30, 2649] },
     };
     const p = presets[preset];
@@ -821,10 +909,20 @@ export class QuanzhouPreviewScene {
     this.emitHud();
   }
 
-  teleportTo(x: number, z: number) {
+  teleportTo(x: number, z: number, label?: string) {
+    if (this.gtaController.isDrivingWarship) {
+      this.gtaController.summonVehicle('walk');
+    }
+    // 复位角色当前 Y 至陆地层，防止从 86m 高空豪宅传送时误留在高空判定
+    this.gtaController.playerGroup.position.set(x, 0, z);
     const y = this.gtaController.getFloorHeight(x, z);
     this.gtaController.playerGroup.position.set(x, y, z);
+    this.osmWorld.updateAround(x, z, 2);
+    this.gtaController.setExtraColliders(this.osmWorld.activeColliders);
     this.setCameraMode('gta');
+    if (label) {
+      this.gameLoop.showToast(`⚡ 已传送至：${label}`, 2.4);
+    }
   }
 
   selectOutfit(id: string) {
@@ -853,14 +951,26 @@ export class QuanzhouPreviewScene {
 
   triggerFirework() {
     const p = this.gtaController.playerGroup.position;
-    this.city.launchFirework(p.x, p.z);
-    this.gameLoop.showToast('在晋江上空放了一束烟花！', 2.0);
+    // 沿当前相机视线正前方 34m 处连放两簇礼花，确保车载追尾与步行第三人称视角下 100% 落入画面黄金仰角！
+    const fwd = new THREE.Vector3();
+    this.camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 0.01) fwd.set(0, 0, 1);
+    fwd.normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+
+    const cx = p.x + fwd.x * 34;
+    const cz = p.z + fwd.z * 34;
+    this.worldFX?.launchFirework(cx - right.x * 6, p.y, cz - right.z * 6, 13);
+    this.worldFX?.launchFirework(cx + right.x * 7, p.y, cz + right.z * 7, 17);
+    this.audioWeather.playChime('coin');
+    this.gameLoop.showToast('🎆 在刺桐城夜空绽放了绚丽双响礼花！', 2.0);
   }
 
   triggerSkyLantern() {
     const p = this.gtaController.playerGroup.position;
-    this.city.launchSkyLantern(p.x, p.z);
-    this.gameLoop.showToast('放飞了一盏祈福孔明灯！', 2.0);
+    this.worldFX?.launchSkyLantern(p.x, p.y, p.z);
+    this.gameLoop.showToast('🏮 放飞了一盏闽南祈福孔明灯！', 2.0);
   }
 
   private handleInteract() {
@@ -877,21 +987,29 @@ export class QuanzhouPreviewScene {
       }
     }
 
-    for (const inter of this.city.interactables) {
-      const dist = Math.hypot(p.x - inter.x, p.z - inter.z);
-      if (dist <= inter.radius) {
-        if (inter.kind === 'stall') {
-          this.gameLoop.startDeliveryOrder();
-          return;
-        }
-        if (inter.kind === 'incense') {
-          this.gameLoop.prayIncense();
-          return;
-        }
-        if (inter.kind === 'fountain') {
-          this.city.launchFirework(58, 126);
-          this.gameLoop.showToast('正在江边欣赏音乐喷泉与烟花！');
-          return;
+    // 2. 西街/蟳埔古早味面线糊摆摊、开元寺紫云大殿香炉与江滨音乐喷泉互动
+    if (this.worldFX) {
+      for (const inter of this.worldFX.interactables) {
+        const dist = Math.hypot(p.x - inter.x, p.z - inter.z);
+        if (dist <= inter.radius) {
+          if (inter.kind === 'mianxianhu_stall') {
+            this.keys.clear();
+            this.onPanelHotkey?.('stall');
+            return;
+          }
+          if (inter.kind === 'incense') {
+            this.audioWeather.playChime('nanyin');
+            this.gameLoop.prayIncense();
+            return;
+          }
+          if (inter.kind === 'fountain') {
+            this.worldFX.launchFirework(inter.x, p.y, inter.z + 12);
+            this.worldFX.launchFirework(inter.x - 16, p.y + 4, inter.z + 16);
+            this.worldFX.launchFirework(inter.x + 16, p.y + 4, inter.z + 16);
+            this.audioWeather.playChime('coin');
+            this.gameLoop.showToast('🎆 江滨音乐喷泉三连盛大江景烟花绽放！');
+            return;
+          }
         }
       }
     }
@@ -916,16 +1034,10 @@ export class QuanzhouPreviewScene {
       }
     }
 
-    if (!nextPrompt) {
-      for (const inter of this.city.interactables) {
-        if (inter.kind === 'delivery') continue;
+    if (!nextPrompt && this.worldFX) {
+      for (const inter of this.worldFX.interactables) {
         if (Math.hypot(p.x - inter.x, p.z - inter.z) <= inter.radius) {
-          nextPrompt =
-            inter.kind === 'stall'
-              ? '按 [E] 在西街面线糊摊接外卖单'
-              : inter.kind === 'incense'
-              ? '按 [E] 在开元寺香炉烧香祈福'
-              : '按 [E] 在音乐喷泉观景台放烟花';
+          nextPrompt = inter.promptText;
           break;
         }
       }
@@ -993,6 +1105,9 @@ export class QuanzhouPreviewScene {
     } else if (e.code === 'KeyT') {
       this.keys.clear();
       this.onPanelHotkey?.('ride');
+    } else if (e.code === 'KeyM') {
+      this.keys.clear();
+      this.onPanelHotkey?.('map');
     } else if (e.code === 'KeyR') {
       this.toggleRadio();
     }
@@ -1054,6 +1169,9 @@ export class QuanzhouPreviewScene {
     if (this.gameLoop.checkDeliveryArrival(p.x, p.z)) {
       this.audioWeather.playChime('coin');
     }
+    if (this.gameLoop.checkWaypointArrival(p.x, p.z)) {
+      this.audioWeather.playChime('pickup');
+    }
     const rideEvt = this.gameLoop.checkRideProgress(p.x, p.z, this.gtaController.currentSpeedKmh);
     if (rideEvt === 'pickup') {
       this.audioWeather.playChime('pickup');
@@ -1065,8 +1183,13 @@ export class QuanzhouPreviewScene {
     this.gtaController.setTurboMultiplier(liveSnap.turboBuffLeft > 0 ? 1.18 : 1.0);
     this.updateNearbyPrompt();
 
-    // 更新 3D 冲天导航光柱与车前全息 GPS 引导箭头
-    let navTarget: { x: number; z: number; groundY: number; kind: 'pickup' | 'dropoff' | 'delivery' } | null = null;
+    // 更新 3D 冲天导航光柱与车前全息 GPS 引导箭头（同时支持网约车、外卖与大地图自由标点导航）
+    let navTarget: {
+      x: number;
+      z: number;
+      groundY: number;
+      kind: 'pickup' | 'dropoff' | 'delivery' | 'waypoint';
+    } | null = null;
     if (liveSnap.activeRide) {
       const isPickup = liveSnap.activeRide.stage === 'to_pickup';
       const tp = isPickup ? liveSnap.activeRide.offer.pickupPos : liveSnap.activeRide.offer.destPos;
@@ -1083,6 +1206,14 @@ export class QuanzhouPreviewScene {
         z: tp.z,
         groundY: this.gtaController.getFloorHeight(tp.x, tp.z),
         kind: 'delivery',
+      };
+    } else if (liveSnap.customWaypoint) {
+      const wp = liveSnap.customWaypoint;
+      navTarget = {
+        x: wp.x,
+        z: wp.z,
+        groundY: this.gtaController.getFloorHeight(wp.x, wp.z),
+        kind: 'waypoint',
       };
     }
     this.navVisuals.update(this.elapsed, p, navTarget);
@@ -1130,7 +1261,7 @@ export class QuanzhouPreviewScene {
     });
     updateAllFacadeMaterials(this.timeOfDay, this.elapsed);
 
-    this.city.update(dt, this.elapsed, this.camera.position);
+    this.worldFX?.update(dt, this.elapsed);
     this.controls.update();
     // 实时更新东海滨海大道湿沥青平面镜面反射（高楼、绿树、跨路绿牌与迎面来车大灯真实倒影）
     this.boulevard?.wetReflector.renderReflection(this.renderer, this.scene, this.camera);
@@ -1153,6 +1284,7 @@ export class QuanzhouPreviewScene {
     document.removeEventListener('visibilitychange', this.onClearKeys);
     this.controls.dispose();
     this.boulevard?.dispose();
+    this.worldFX?.dispose();
     this.trafficSignals?.dispose();
     this.streetSites?.dispose();
     this.timeTrial?.dispose();

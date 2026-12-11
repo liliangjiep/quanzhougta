@@ -15,8 +15,20 @@ import {
 import { MiniMapRadar } from './components/MiniMapRadar';
 import { CharacterCreatorModal } from './components/CharacterCreatorModal';
 import { MobileTouchControls } from './components/MobileTouchControls';
+import { WorldMapModal } from './components/WorldMapModal';
+import { StreetStallModal } from './components/StreetStallModal';
 
-type PanelKind = 'none' | 'task' | 'wardrobe' | 'stamps' | 'garage' | 'creator' | 'ride' | 'housing';
+type PanelKind =
+  | 'none'
+  | 'task'
+  | 'wardrobe'
+  | 'stamps'
+  | 'garage'
+  | 'creator'
+  | 'ride'
+  | 'housing'
+  | 'map'
+  | 'stall';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -153,6 +165,12 @@ export default function App() {
               {hudCollapsed && (
                 <>
                   <button
+                    onClick={() => setOpenPanel(openPanel === 'map' ? 'none' : 'map')}
+                    style={compactBtnStyle('#0d9488')}
+                  >
+                    🗺️地图(M)
+                  </button>
+                  <button
                     onClick={() => sceneRef.current?.enterCbdDriveShowcase()}
                     style={compactBtnStyle('#ea580c')}
                   >
@@ -162,7 +180,13 @@ export default function App() {
                     onClick={() => setOpenPanel(openPanel === 'ride' ? 'none' : 'ride')}
                     style={compactBtnStyle('#059669')}
                   >
-                    🚕顺风车(T)
+                    🚕顺风车
+                  </button>
+                  <button
+                    onClick={() => setOpenPanel(openPanel === 'stall' ? 'none' : 'stall')}
+                    style={compactBtnStyle('#b45309')}
+                  >
+                    🍜摆摊
                   </button>
                   <button
                     onClick={() =>
@@ -178,25 +202,19 @@ export default function App() {
                     onClick={() => setOpenPanel(openPanel === 'housing' ? 'none' : 'housing')}
                     style={compactBtnStyle('#7c3aed')}
                   >
-                    🏠置业豪宅
+                    🏠豪宅
                   </button>
                   <button
                     onClick={() => sceneRef.current?.cycleWeather()}
                     style={compactBtnStyle('#0369a1')}
                   >
-                    {hud.weather === 'clear' ? '☀️晴天' : hud.weather === 'drizzle' ? '🌦️微湿' : '🌧️阵雨'}
-                  </button>
-                  <button
-                    onClick={() => sceneRef.current?.setTimeOfDay(hud.timeOfDay === 'sunset' ? 'day' : hud.timeOfDay === 'day' ? 'night' : 'sunset')}
-                    style={compactBtnStyle('#334155')}
-                  >
-                    {hud.timeOfDay === 'day' ? '☀️白天' : hud.timeOfDay === 'sunset' ? '🌇晚霞' : '🌙夜景'}
+                    {hud.weather === 'clear' ? '☀️晴' : hud.weather === 'drizzle' ? '🌦️湿' : '🌧️雨'}
                   </button>
                   <button
                     onClick={() => setOpenPanel(openPanel === 'garage' ? 'none' : 'garage')}
                     style={compactBtnStyle('#0284c7')}
                   >
-                    车库/改色
+                    车库
                   </button>
                 </>
               )}
@@ -223,7 +241,7 @@ export default function App() {
                   📍 {hud.locationLabel} ｜ {hud.speedKmh} km/h
                 </div>
                 <div style={{ fontSize: 10, opacity: 0.82, marginBottom: 5 }}>
-                  印章 {snap.unlockedLandmarks.length}/{LANDMARK_STAMPS.length} ｜ 顺风车 {snap.rideCount} ｜ 外卖 {snap.completedCount}
+                  印章 {snap.unlockedLandmarks.length}/{LANDMARK_STAMPS.length} ｜ 顺风车 {snap.rideCount} ｜ 摆摊 {snap.stallServeCount} ｜ 外卖 {snap.completedCount}
                   {snap.turboBuffLeft > 0 && (
                     <span style={{ color: '#34d399', marginLeft: 6 }}>⚡氮气提速 {snap.turboBuffLeft}s</span>
                   )}
@@ -231,8 +249,14 @@ export default function App() {
 
                 {/* 核心玩法按钮 */}
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
+                  <button onClick={() => setOpenPanel(openPanel === 'map' ? 'none' : 'map')} style={compactBtnStyle('#0d9488')}>
+                    🗺️全城地图(M)
+                  </button>
                   <button onClick={() => setOpenPanel(openPanel === 'ride' ? 'none' : 'ride')} style={compactBtnStyle('#059669')}>
                     🚕顺风车(T)
+                  </button>
+                  <button onClick={() => setOpenPanel(openPanel === 'stall' ? 'none' : 'stall')} style={compactBtnStyle('#b45309')}>
+                    🍜摆摊面线糊
                   </button>
                   <button onClick={() => sceneRef.current?.startCoastalTimeTrial()} style={compactBtnStyle('#d97706')}>
                     🏁跨海计时赛
@@ -288,19 +312,20 @@ export default function App() {
                   >
                     🏎️东海CBD飙车
                   </button>
-                  <button onClick={() => sceneRef.current?.teleportTo(8, 18)} style={teleBtnStyle}>钟楼</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(-242, -45)} style={teleBtnStyle}>西街</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(-454, -155)} style={teleBtnStyle}>东西塔</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(343, 460)} style={teleBtnStyle}>清净寺</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(525, 450)} style={teleBtnStyle}>关岳庙</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(30, 1185)} style={teleBtnStyle}>天后宫</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1435)} style={teleBtnStyle}>万达广场</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(3110, 2293)} style={teleBtnStyle}>晋江大桥</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(6088, 2600)} style={teleBtnStyle}>东海摩天轮</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(6260, 2592.4)} style={teleBtnStyle}>跨海大桥</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(7330, 2185)} style={teleBtnStyle}>蟳埔蚝壳厝</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(-920, -2696)} style={teleBtnStyle}>清源山老君岩</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(8814, -4240)} style={teleBtnStyle}>洛阳桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(8, 18, '泉州钟楼')} style={teleBtnStyle}>钟楼</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-238, -44, '西街面线糊老街')} style={teleBtnStyle}>西街</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-454, -158, '开元寺东西塔大院')} style={teleBtnStyle}>东西塔</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(343, 460, '涂门街清净寺')} style={teleBtnStyle}>清净寺</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(525, 450, '通淮关岳庙')} style={teleBtnStyle}>关岳庙</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(30, 1185, '天后宫德济门')} style={teleBtnStyle}>天后宫</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1435, '浦西万达广场')} style={teleBtnStyle}>万达广场</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1856, '丰泽江滨音乐喷泉')} style={teleBtnStyle}>音乐喷泉</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(3110, 2310, '晋江大桥主跨')} style={teleBtnStyle}>晋江大桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(6088, 2600, '东海摩天轮')} style={teleBtnStyle}>东海摩天轮</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(6260, 2592.4, '泉州湾跨海大桥')} style={teleBtnStyle}>跨海大桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(7330, 2182, '蟳埔民俗村·蚝壳厝')} style={teleBtnStyle}>蟳埔蚝壳厝</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(618, -1744, '清源山·宋代老君岩')} style={teleBtnStyle}>清源山老君岩</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(8814, -4182, '北宋洛阳古桥')} style={teleBtnStyle}>洛阳桥</button>
                 </div>
 
                 {/* 航拍机位 */}
@@ -367,13 +392,18 @@ export default function App() {
             </button>
           </div>
 
-          {/* 左下角车载街道小地图雷达（含顺风车接客/外卖引导虚线与沿街商铺点） */}
+          {/* 左下角真实 OSM 路网水系车载街道雷达（点击或按 M 打开全城大地图） */}
           <div style={{ position: 'absolute', bottom: 14, left: 14, zIndex: 15 }}>
             <MiniMapRadar
               playerPos={hud.playerPos}
+              playerYaw={hud.playerYaw}
               unlockedLandmarks={snap.unlockedLandmarks}
               activeOrder={snap.activeOrder}
               activeRide={snap.activeRide}
+              customWaypoint={snap.customWaypoint}
+              loadedRoads={sceneRef.current?.getLoadedRoads()}
+              waterPolygons={sceneRef.current?.getWaterPolygons()}
+              onOpenWorldMap={() => setOpenPanel(openPanel === 'map' ? 'none' : 'map')}
             />
           </div>
 
@@ -525,6 +555,40 @@ export default function App() {
             </div>
           )}
 
+          {/* 大地图自由 GPS 导航提示条 */}
+          {!snap.activeRide && !snap.activeOrder && snap.customWaypoint && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 52,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                padding: '6px 14px',
+                borderRadius: 10,
+                background: 'rgba(12, 74, 110, 0.92)',
+                border: '1px solid #38bdf8',
+                color: '#f0f9ff',
+                fontSize: 12,
+                boxShadow: '0 6px 20px rgba(0,0,0,0.42)',
+                zIndex: 16,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <span>
+                📍 <strong>GPS 导航中：</strong>前往 <strong>{snap.customWaypoint.label}</strong> ｜ 距蓝色光柱{' '}
+                <strong>{hud.navTargetDist ?? 0}m</strong>
+              </span>
+              <button
+                onClick={() => sceneRef.current?.setCustomWaypoint(null)}
+                style={compactBtnStyle('#334155')}
+              >
+                结束导航
+              </button>
+            </div>
+          )}
+
           {/* 靠近沿街便利店/茶铺/街头艺人交互提示（支持按 E 或直接鼠标点击！） */}
           {hud.nearbyPrompt && (
             <button
@@ -586,8 +650,35 @@ export default function App() {
               whiteSpace: 'nowrap',
             }}
           >
-            WASD 驾驶 ｜ Shift 加速 ｜ E 进店/互动 ｜ T 顺风车 ｜ R 车载电台 ｜ Z 外卖 ｜ C 衣柜 ｜ Tab 全城菜单
+            WASD 驾驶 ｜ Shift 加速 ｜ M 全城地图 ｜ E 摆摊/进店 ｜ T 顺风车 ｜ G 烟花 ｜ Tab 全城菜单
           </div>
+
+          {/* 14×10km 全城交互式卫星路网大地图 (按 M 键开关) */}
+          {openPanel === 'map' && (
+            <WorldMapModal
+              playerPos={hud.playerPos}
+              unlockedLandmarks={snap.unlockedLandmarks}
+              ownedProperties={snap.ownedProperties}
+              customWaypoint={snap.customWaypoint}
+              waterPolygons={sceneRef.current?.getWaterPolygons() ?? []}
+              loadedRoads={sceneRef.current?.getLoadedRoads() ?? []}
+              onSetWaypoint={(wp) => sceneRef.current?.setCustomWaypoint(wp)}
+              onTeleport={(x, z, label) => sceneRef.current?.teleportTo(x, z, label)}
+              onClose={() => setOpenPanel('none')}
+            />
+          )}
+
+          {/* 泉州古早味面线糊摆摊加料经营小游戏弹窗 */}
+          {openPanel === 'stall' && (
+            <StreetStallModal
+              serveCount={snap.stallServeCount}
+              onServeSuccess={(customerName, earnedCoins, combo) =>
+                sceneRef.current?.serveMianxianhuBowl(customerName, earnedCoins, combo)
+              }
+              onStartDelivery={() => sceneRef.current?.gameLoop.startDeliveryOrder()}
+              onClose={() => setOpenPanel('none')}
+            />
+          )}
 
           {/* 刺桐置业 · 单机房产与 86m 云端海景顶层豪宅弹窗 */}
           {openPanel === 'housing' && (

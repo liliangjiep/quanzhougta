@@ -37,6 +37,7 @@ interface LoadedTile {
   key: string;
   group: THREE.Group;
   colliders: ColliderBox[];
+  roads: [number, [number, number][]][];
 }
 
 function normalizeGeoForMerge(geo: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -194,6 +195,8 @@ export class OsmTileWorld {
   private lastCenterTile = '';
   private exclusionZones: { x: number; z: number; r: number }[] = [];
   private getElevation: (x: number, z: number) => number;
+  private isWaterFn: (x: number, z: number) => boolean = () => false;
+  private isWaterOrParkFn: (x: number, z: number) => boolean = () => false;
 
   private buildingMats: THREE.Material[];
   private roofMat: THREE.MeshStandardMaterial;
@@ -402,6 +405,22 @@ export class OsmTileWorld {
 
   public setExclusionZones(zones: { x: number; z: number; r: number }[]) {
     this.exclusionZones = zones;
+  }
+
+  public setWaterQueries(
+    isWater: (x: number, z: number) => boolean,
+    isWaterOrPark: (x: number, z: number) => boolean
+  ) {
+    this.isWaterFn = isWater;
+    this.isWaterOrParkFn = isWaterOrPark;
+  }
+
+  public getLoadedRoads(): [number, [number, number][]][] {
+    const out: [number, [number, number][]][] = [];
+    for (const tile of this.loadedTiles.values()) {
+      for (const r of tile.roads) out.push(r);
+    }
+    return out;
   }
 
   public async init(): Promise<OsmTileIndex | null> {
@@ -677,12 +696,32 @@ export class OsmTileWorld {
       const cx = (minX + maxX) * 0.5;
       const cz = (minZ + maxZ) * 0.5;
       if (this.isExcluded(cx, cz)) continue;
+      if (
+        this.isWaterFn(cx, cz) ||
+        this.isWaterFn(minX, minZ) ||
+        this.isWaterFn(maxX, maxZ)
+      ) {
+        continue;
+      }
 
       const baseY = this.getElevation(cx, cz);
-      const inOldCity = cx > -1200 && cx < 1100 && cz > -900 && cz < 1350;
-      const h = inOldCity ? Math.min(18, Math.max(7.6, height)) : Math.max(15.2, height);
-      // 鲤城古城保留闽南红砖/骑楼，丰泽/东海现代城区统一采用 3D 假室内玻璃幕墙与一楼通透商铺！
-      const effectiveKind = inOldCity ? (kind === 3 ? (height > 14 ? 1 : 0) : kind) : 3;
+      if (baseY < -0.25) continue;
+      // 清源山国家风景名胜区核心山体 (z < -1700, x ∈ [-600, 2200]) 严禁出现突兀高楼，保持纯粹苍翠山脉天际线
+      const inQingyuanCore = cz < -1700 && cx > -600 && cx < 2200;
+      if (inQingyuanCore && (cz < -1735 || baseY > 19)) continue;
+
+      const inHeritageZone =
+        (cx > -1200 && cx < 1100 && cz > -900 && cz < 1350) ||
+        inQingyuanCore ||
+        Math.hypot(cx - 7330, cz - 2215) < 420 ||
+        Math.hypot(cx - 8814, cz + 4275) < 450;
+      const h = inQingyuanCore
+        ? Math.min(9.5, Math.max(6.5, height))
+        : inHeritageZone
+        ? Math.min(18, Math.max(7.6, height))
+        : Math.max(15.2, height);
+      // 鲤城古城、清源山麓、蟳埔渔村与洛阳古桥周边保留闽南红砖/骑楼风貌，丰泽/东海现代城区采用 3D 假室内玻璃幕墙
+      const effectiveKind = inHeritageZone ? (kind === 3 ? (height > 14 ? 1 : 0) : kind) : 3;
 
       const shape = new THREE.Shape();
       shape.moveTo(pts[0][0], -pts[0][1]);
@@ -822,9 +861,28 @@ export class OsmTileWorld {
       return false;
     };
 
+    const computeRoadSurfaceY = (rx: number, rz: number, lvl: number): { y: number; overWater: boolean } => {
+      const rawH = this.getElevation(rx, rz);
+      const inW = this.isWaterFn(rx, rz) || rawH < -0.25;
+      if (lvl <= 1) {
+        if (inW) return { y: 5.8, overWater: true };
+        // 近岸引桥缓坡平滑衔接：当周边 28m 内临近深水航道时自动线性抬升桥头坡度
+        const nearW =
+          this.isWaterFn(rx + 26, rz) ||
+          this.isWaterFn(rx - 26, rz) ||
+          this.isWaterFn(rx, rz + 26) ||
+          this.isWaterFn(rx, rz - 26);
+        if (nearW && rawH < 4.5) {
+          return { y: Math.max(rawH, 3.1), overWater: false };
+        }
+      }
+      return { y: rawH, overWater: inW };
+    };
+
     for (const [lvl, rawWidth, pts] of raw.r) {
       const width = lvl === 0 ? 18 : lvl === 1 ? 13 : rawWidth;
       const yOffset = 0.14 + (3 - Math.min(lvl, 3)) * 0.03;
+      let distSincePier = 0;
 
       for (let i = 0; i < pts.length - 1; i++) {
         const [x1, z1] = pts[i];
@@ -834,10 +892,29 @@ export class OsmTileWorld {
         const len = Math.hypot(dx, dz);
         if (len < 1.0) continue;
 
-        const y1 = this.getElevation(x1, z1);
-        const y2 = this.getElevation(x2, z2);
         const mx = (x1 + x2) * 0.5;
         const mz = (z1 + z2) * 0.5;
+        // 东海 CBD 样板大道与精雕跨江/跨海大桥核心区跳过重叠底层瓦片道路，杜绝路面叠影穿模
+        if (
+          (mx >= 5235 && mx <= 6490 && Math.abs(mz - 2590) < 32) ||
+          Math.hypot(mx - 3110, mz - 2310) < 135 ||
+          Math.hypot(mx - 8814, mz + 4275) < 85
+        ) {
+          continue;
+        }
+
+        const s1 = computeRoadSurfaceY(x1, z1, lvl);
+        const s2 = computeRoadSurfaceY(x2, z2, lvl);
+        const midWater = this.isWaterFn(mx, mz) || this.getElevation(mx, mz) < -0.25;
+        const isBridgeSpan = lvl <= 1 && (s1.overWater || s2.overWater || midWater);
+
+        // 细碎街巷/步道禁止横穿深水江面
+        if (lvl >= 2 && (s1.overWater || s2.overWater || midWater)) {
+          continue;
+        }
+
+        const y1 = isBridgeSpan ? Math.max(s1.y, midWater ? 5.8 : s1.y) : s1.y;
+        const y2 = isBridgeSpan ? Math.max(s2.y, midWater ? 5.8 : s2.y) : s2.y;
         const my = (y1 + y2) * 0.5;
         const yaw = Math.atan2(dx, dz);
         const pitch = -Math.atan2(y2 - y1, len);
@@ -846,12 +923,40 @@ export class OsmTileWorld {
         const mat4 = new THREE.Matrix4().makeRotationFromEuler(euler);
         mat4.setPosition(mx, my + yOffset, mz);
 
-        const seg = new THREE.BoxGeometry(width, 0.16, len + width * 0.42);
+        const deckThick = isBridgeSpan ? 0.65 : 0.16;
+        const seg = new THREE.BoxGeometry(width, deckThick, len + width * 0.42);
+        if (isBridgeSpan) seg.translate(0, -0.24, 0);
         seg.applyMatrix4(mat4);
         roadGeos[lvl % 4].push(seg);
 
+        // 跨江高架桥自动补齐两侧混凝土防撞护栏与水中双柱桥墩
+        if (isBridgeSpan) {
+          for (const side of [-1, 1]) {
+            const rail = new THREE.BoxGeometry(0.42, 0.92, len + 0.8);
+            rail.translate(side * (width * 0.5 + 0.25), 0.42, 0);
+            rail.applyMatrix4(mat4);
+            frameGeos.push(rail);
+          }
+          distSincePier += len;
+          if (midWater && distSincePier >= 26) {
+            distSincePier = 0;
+            const pierH = my + 2.2;
+            const nxP = -dz / len;
+            const nzP = dx / len;
+            for (const side of [-1, 1]) {
+              const pier = new THREE.CylinderGeometry(0.82, 0.96, pierH, 10);
+              pier.translate(
+                mx + nxP * (width * 0.32) * side,
+                my - pierH * 0.5 - 0.2,
+                mz + nzP * (width * 0.32) * side
+              );
+              frameGeos.push(pier);
+            }
+          }
+        }
+
         if (lvl <= 1 && len >= 10) {
-          const swW = 3.2;
+          const swW = isBridgeSpan ? 1.8 : 3.2;
           for (const side of [-1, 1]) {
             const sw = new THREE.BoxGeometry(swW, 0.24, len + 1.2);
             sw.translate(side * (width * 0.5 + swW * 0.5), 0.05, 0);
@@ -891,40 +996,64 @@ export class OsmTileWorld {
               const tx = px + nx * treeOffset * side;
               const tz = pz + nz * treeOffset * side;
               if (!this.isExcluded(tx, tz)) {
-                const ty = this.getElevation(tx, tz);
-                treeTransforms.push({ x: tx, y: ty, z: tz, scale: 0.9 + ((s * 7) % 5) * 0.07 });
-                if (s % 2 === 0) {
-                  lampTransforms.push({
-                    x: px + nx * (width * 0.5 + 0.55) * side,
-                    y: ty,
-                    z: pz + nz * (width * 0.5 + 0.55) * side,
-                    rotY: yaw + (side === 1 ? Math.PI : 0),
-                  });
+                if (isBridgeSpan) {
+                  // 跨江大桥桥面只立高杆路灯，不在桥面上种树
+                  if (s % 2 === 0) {
+                    lampTransforms.push({
+                      x: px + nx * (width * 0.5 + 0.4) * side,
+                      y: my,
+                      z: pz + nz * (width * 0.5 + 0.4) * side,
+                      rotY: yaw + (side === 1 ? Math.PI : 0),
+                    });
+                  }
+                } else if (!this.isWaterFn(tx, tz)) {
+                  const ty = this.getElevation(tx, tz);
+                  if (ty >= 0) {
+                    treeTransforms.push({ x: tx, y: ty, z: tz, scale: 0.9 + ((s * 7) % 5) * 0.07 });
+                    if (s % 2 === 0) {
+                      lampTransforms.push({
+                        x: px + nx * (width * 0.5 + 0.55) * side,
+                        y: ty,
+                        z: pz + nz * (width * 0.5 + 0.55) * side,
+                        rotY: yaw + (side === 1 ? Math.PI : 0),
+                      });
+                    }
+                  }
                 }
               }
             }
           }
 
-          // 自动沿街补齐立体建筑群（古城补闽南立柱骑楼，新区补三段式退台铝框玻璃幕墙大厦，零裸圆柱/裸方盒！）
-          if (len >= 32) {
+          // 自动沿街补齐立体建筑群（严禁落入水域或公园草坪，跨江桥段不补建筑！）
+          if (!isBridgeSpan && len >= 32) {
             const infillStep = 36;
             const bCount = Math.min(8, Math.floor(len / infillStep));
             for (let b = 1; b <= bCount; b++) {
               const t = (b - 0.5) / bCount;
               const px = x1 + dx * t;
               const pz = z1 + dz * t;
-              const inOld = px > -1200 && px < 1100 && pz > -900 && pz < 1350;
+              // 清源山风景名胜区山麓及以北禁止自动补齐沿街高楼，露出背后连绵苍翠清源山脉！
+              if (pz < -1520 && px > -800 && px < 2400) continue;
+              const inOld =
+                (px > -1200 && px < 1100 && pz > -900 && pz < 1350) ||
+                Math.hypot(px - 7330, pz - 2215) < 420 ||
+                Math.hypot(px - 8814, pz + 4275) < 450;
 
               for (const side of [-1, 1]) {
                 const distOut = inOld ? width * 0.5 + 11.8 : width * 0.5 + 21.0;
                 const bx = px + nx * distOut * side;
                 const bz = pz + nz * distOut * side;
                 const by = this.getElevation(bx, bz);
-                if (by > 28 || by < 0.05) continue;
+                if (by > 28 || by < 0.25) continue;
                 const halfFoot = inOld ? 7.8 : 13.5;
                 if (this.isExcluded(bx, bz)) continue;
-                if (hitsAnyRoad(bx, bz, halfFoot * 0.85)) continue;
-                if (hitsAnyBuilding(bx, bz, halfFoot)) continue;
+                if (
+                  this.isWaterOrParkAtCheck(bx, bz, halfFoot) ||
+                  hitsAnyRoad(bx, bz, halfFoot * 0.85) ||
+                  hitsAnyBuilding(bx, bz, halfFoot)
+                ) {
+                  continue;
+                }
 
                 const hash = Math.abs(Math.floor(bx * 13 + bz * 29)) % 100;
                 // 使建筑正立面朝向当前道路方向
@@ -1067,20 +1196,26 @@ export class OsmTileWorld {
       tileGroup.add(trunks, canopies);
     }
 
-    // 3. 支流河道水系
+    // 3. 支流河道水系（贴合当地真实 DEM 高程，避免被埋入地下）
     const waterGeos: THREE.BufferGeometry[] = [];
     for (const [isArea, pts] of raw.w) {
       if (pts.length < 2) continue;
       if (isArea && pts.length >= 3) {
+        const p0 = pts[0];
+        const pN = pts[pts.length - 1];
+        if (Math.hypot(p0[0] - pN[0], p0[1] - pN[1]) > 140) continue;
         const shape = new THREE.Shape();
         shape.moveTo(pts[0][0], -pts[0][1]);
-        for (let i = 1; i < pts.length; i++) {
-          shape.lineTo(pts[i][0], -pts[i][1]);
+        let sumH = 0;
+        for (let i = 0; i < pts.length; i++) {
+          if (i > 0) shape.lineTo(pts[i][0], -pts[i][1]);
+          sumH += this.getElevation(pts[i][0], pts[i][1]);
         }
         shape.closePath();
+        const wy = Math.max(0.24, sumH / pts.length + 0.06);
         const geo = new THREE.ShapeGeometry(shape);
         geo.rotateX(-Math.PI / 2);
-        geo.translate(0, 0.03, 0);
+        geo.translate(0, wy, 0);
         waterGeos.push(geo);
       } else {
         for (let i = 0; i < pts.length - 1; i++) {
@@ -1090,9 +1225,12 @@ export class OsmTileWorld {
           const dz = z2 - z1;
           const len = Math.hypot(dx, dz);
           if (len < 1) continue;
-          const seg = new THREE.BoxGeometry(12, 0.05, len + 3);
+          const mx = (x1 + x2) * 0.5;
+          const mz = (z1 + z2) * 0.5;
+          const wy = Math.max(0.24, this.getElevation(mx, mz) + 0.05);
+          const seg = new THREE.BoxGeometry(10, 0.06, len + 2.5);
           seg.rotateY(Math.atan2(dx, dz));
-          seg.translate((x1 + x2) * 0.5, 0.03, (z1 + z2) * 0.5);
+          seg.translate(mx, wy, mz);
           waterGeos.push(seg);
         }
       }
@@ -1102,7 +1240,18 @@ export class OsmTileWorld {
       tileGroup.add(new THREE.Mesh(mergedWater, this.waterMat));
     }
 
-    return { key, group: tileGroup, colliders };
+    const compactRoads: [number, [number, number][]][] = raw.r.map(([lvl, , pts]) => [lvl, pts]);
+    return { key, group: tileGroup, colliders, roads: compactRoads };
+  }
+
+  private isWaterOrParkAtCheck(bx: number, bz: number, halfFoot: number): boolean {
+    return (
+      this.isWaterOrParkFn(bx, bz) ||
+      this.isWaterFn(bx - halfFoot, bz - halfFoot) ||
+      this.isWaterFn(bx + halfFoot, bz - halfFoot) ||
+      this.isWaterFn(bx - halfFoot, bz + halfFoot) ||
+      this.isWaterFn(bx + halfFoot, bz + halfFoot)
+    );
   }
 
   public dispose() {

@@ -66,6 +66,12 @@ export interface DeliveryOrder {
   stability: number;
 }
 
+export interface CustomWaypoint {
+  label: string;
+  x: number;
+  z: number;
+}
+
 export interface GameSnapshot {
   coins: number;
   xp: number;
@@ -73,8 +79,10 @@ export interface GameSnapshot {
   profile: CharacterProfile;
   activeOrder: DeliveryOrder | null;
   activeRide: ActiveRideState | null;
+  customWaypoint: CustomWaypoint | null;
   rideCount: number;
   completedCount: number;
+  stallServeCount: number;
   incenseCount: number;
   fishCount: number;
   turboBuffLeft: number;
@@ -111,11 +119,11 @@ export const LANDMARK_STAMPS: LandmarkStamp[] = [
   { id: 'guanyue_temple', name: '通淮关岳庙', area: '鲤城区·涂门街', desc: '闽南香火最盛的武庙，重檐琉璃金脊', x: 525, z: 479, reward: 80 },
   { id: 'tianhou_palace', name: '天后宫·德济门', area: '鲤城区·南门', desc: '海内外妈祖庙之祖，见证宋元刺桐港', x: 30, z: 1225, reward: 90 },
   { id: 'puxi_wanda', name: '浦西万达广场', area: '丰泽区·江滨北路', desc: '泉州现代核心商圈与城市天际线', x: 1480, z: 1480, reward: 80 },
-  { id: 'jinjiang_bridge', name: '晋江大桥', area: '丰泽区·晋江下游', desc: '跨越晋江的标志性现代斜拉大桥', x: 3110, z: 2293, reward: 100 },
+  { id: 'jinjiang_bridge', name: '晋江大桥', area: '丰泽区·晋江下游', desc: '跨越晋江的标志性“开”字形独塔斜拉大桥', x: 3110, z: 2310, reward: 100 },
   { id: 'donghai_ferris', name: '东海摩天轮', area: '丰泽区·东海泰禾', desc: '泉州之眼，俯瞰泉州湾夜景的浪漫地标', x: 6088, z: 2649, reward: 120 },
   { id: 'quanzhou_bay_bridge', name: '泉州湾跨海大桥', area: '泉州湾·东海入海口', desc: '双塔斜拉跨海巨龙，东海大道直通海湾天际', x: 6350, z: 2590, reward: 140 },
   { id: 'xunpu_oyster', name: '蟳埔民俗村·蚝壳厝', area: '丰泽区·蟳埔渔村', desc: '千年出砖入蚝奇观与国家级非遗簪花围发源地', x: 7330, z: 2204, reward: 130 },
-  { id: 'laojun_rock', name: '清源山·老君岩', area: '丰泽区·清源山麓', desc: '中国现存最大宋代道教花岗岩石雕造像', x: -920, z: -2680, reward: 140 },
+  { id: 'laojun_rock', name: '清源山·老君岩', area: '丰泽区·清源山南麓', desc: '中国现存最大宋代道教花岗岩石雕造像，背依清源主峰', x: 618, z: -1765, reward: 140 },
   { id: 'luoyang_bridge', name: '洛阳古桥', area: '洛江区·洛阳江', desc: '北宋蔡襄主持建造的跨海梁式大石桥', x: 8814, z: -4275, reward: 150 },
 ];
 
@@ -202,9 +210,11 @@ export class GameLoopManager {
   };
   private activeOrder: DeliveryOrder | null = null;
   private activeRide: ActiveRideState | null = null;
+  private customWaypoint: CustomWaypoint | null = null;
   private rideCount = 0;
   private rideOfferIdx = 0;
   private completedCount = 0;
+  private stallServeCount = 0;
   private incenseCount = 0;
   private fishCount = 0;
   private turboBuffLeft = 0;
@@ -237,6 +247,7 @@ export class GameLoopManager {
       if (typeof d.coins === 'number') this.coins = d.coins;
       if (typeof d.xp === 'number') this.xp = d.xp;
       if (typeof d.completedCount === 'number') this.completedCount = d.completedCount;
+      if (typeof d.stallServeCount === 'number') this.stallServeCount = d.stallServeCount;
       if (typeof d.rideCount === 'number') this.rideCount = d.rideCount;
       if (typeof d.incenseCount === 'number') this.incenseCount = d.incenseCount;
       if (typeof d.fishCount === 'number') this.fishCount = d.fishCount;
@@ -263,6 +274,7 @@ export class GameLoopManager {
           xp: this.xp,
           profile: this.profile,
           completedCount: this.completedCount,
+          stallServeCount: this.stallServeCount,
           rideCount: this.rideCount,
           incenseCount: this.incenseCount,
           fishCount: this.fishCount,
@@ -291,8 +303,10 @@ export class GameLoopManager {
       activeRide: this.activeRide
         ? { ...this.activeRide, offer: { ...this.activeRide.offer } }
         : null,
+      customWaypoint: this.customWaypoint ? { ...this.customWaypoint } : null,
       rideCount: this.rideCount,
       completedCount: this.completedCount,
+      stallServeCount: this.stallServeCount,
       incenseCount: this.incenseCount,
       fishCount: this.fishCount,
       turboBuffLeft: Math.ceil(this.turboBuffLeft),
@@ -522,6 +536,41 @@ export class GameLoopManager {
         ? `🏆 冲线新纪录 ${secStr}s！赢取滨海跨海赛奖金 +${rewardCoins} 闽南币！`
         : `🏁 跨海计时赛完赛 ${secStr}s！获得完赛奖金 +${rewardCoins} 闽南币！`,
       4.5
+    );
+    this.emit();
+  }
+
+  setCustomWaypoint(wp: CustomWaypoint | null) {
+    this.customWaypoint = wp;
+    if (wp) {
+      this.showToast(`📍 已设置 3D 光柱 GPS 导航：${wp.label} (${Math.round(wp.x)}, ${Math.round(wp.z)})`, 3.0);
+    } else {
+      this.showToast('已清除地图自由导航标点', 2.0);
+    }
+    this.emit();
+  }
+
+  checkWaypointArrival(px: number, pz: number): boolean {
+    if (!this.customWaypoint) return false;
+    if (Math.hypot(px - this.customWaypoint.x, pz - this.customWaypoint.z) < 20) {
+      const name = this.customWaypoint.label;
+      this.customWaypoint = null;
+      this.showToast(`📍 已抵达导航目的地：${name}！`, 2.8);
+      this.emit();
+      return true;
+    }
+    return false;
+  }
+
+  rewardStallServe(customerName: string, earnedCoins: number, combo: number) {
+    this.coins += earnedCoins;
+    this.xp += 22;
+    this.stallServeCount++;
+    this.showToast(
+      combo > 1
+        ? `🍜 ${customerName} 连赞地道！（${combo}连击好评）赚取 +${earnedCoins} 闽南币！`
+        : `🍜 出餐成功！${customerName} 满意买单 +${earnedCoins} 闽南币！`,
+      3.2
     );
     this.emit();
   }

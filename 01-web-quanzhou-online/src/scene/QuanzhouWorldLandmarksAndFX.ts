@@ -1,0 +1,789 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { ArchitecturalTextures } from './ProceduralTextures';
+
+export interface WorldInteractSpot {
+  id: string;
+  label: string;
+  promptText: string;
+  x: number;
+  z: number;
+  radius: number;
+  kind: 'mianxianhu_stall' | 'incense' | 'fountain';
+}
+
+interface FountainJet {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshStandardMaterial;
+  ring: number;
+  phase: number;
+}
+
+interface SkyLantern {
+  group: THREE.Group;
+  speedY: number;
+  swayPhase: number;
+  age: number;
+}
+
+interface FireworkBurst {
+  points: THREE.Points;
+  velocities: Float32Array;
+  age: number;
+  maxAge: number;
+}
+
+function makePlaqueTexture(title: string, sub: string, bgHex = '#450a0a', borderHex = '#fbbf24'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = borderHex;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 496, 144);
+
+  ctx.fillStyle = '#fef3c7';
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 48px "Microsoft YaHei", serif';
+  ctx.fillText(title, 256, 78);
+
+  ctx.fillStyle = '#fcd34d';
+  ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+  ctx.fillText(sub, 256, 124);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * 1:1 真实坐标全城地标院落精修、道路桥梁无缝接驳、江滨音乐喷泉、3D 烟花孔明灯与面线糊摊位系统
+ * - 彻底修复原 QuanzhouCompactCity 未挂载导致的烟花/孔明灯/香炉/喷泉/面线糊摊不可见问题
+ * - 补齐开元寺紫云石埕红墙大院、晋江大桥南岸下桥引坡、洛阳桥南北石阶与蔡襄牌坊、蟳埔渔港栈桥渔船与滨海连接公路、清源山进山接驳道
+ */
+export class QuanzhouWorldLandmarksAndFX {
+  public readonly group = new THREE.Group();
+  public readonly interactables: WorldInteractSpot[] = [];
+
+  private fountainJets: FountainJet[] = [];
+  private skyLanterns: SkyLantern[] = [];
+  private fireworks: FireworkBurst[] = [];
+  private fishingBoats: { group: THREE.Group; baseY: number; phase: number }[] = [];
+  private steamRings: THREE.Mesh[] = [];
+
+  constructor(
+    textures: ArchitecturalTextures,
+    private getElevation: (x: number, z: number) => number
+  ) {
+    this.group.name = 'QuanzhouWorldLandmarksAndFX';
+
+    this.buildKaiyuanTempleCompound(textures);
+    this.buildMianxianhuStall(-236, -40, 0, 'stall_west_street', '西街古早味·老泉州面线糊排档');
+    this.buildMianxianhuStall(7314, 2192, 0.25, 'stall_xunpu_harbor', '蟳埔渔港·鲜蚝海鲜面线糊夜市摊');
+    this.buildJinjiangBridgeSouthRamp();
+    this.buildLuoyangBridgePlazas(textures);
+    this.buildXunpuHarborVillageAndRoad(textures);
+    this.buildQingyuanLaojunApproach(textures);
+    this.buildWandaRiversideFountain(textures);
+  }
+
+  /**
+   * 1. 开元寺紫云大院（花岗岩条石大拜庭 + 闽南红砖围墙 + 发光紫云宝鼎香炉 + 东西塔须弥护栏）
+   */
+  private buildKaiyuanTempleCompound(textures: ArchitecturalTextures) {
+    const baseY = this.getElevation(-454, -205);
+    const compound = new THREE.Group();
+    compound.position.set(-454, baseY, -210);
+
+    const stoneTex = textures.stoneRoadMap.clone();
+    stoneTex.needsUpdate = true;
+    stoneTex.repeat.set(28, 22);
+    const courtyardMat = new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      color: 0xbab5ad,
+      roughness: 0.8,
+    });
+    const redWallMat = new THREE.MeshStandardMaterial({
+      map: textures.redBrickMap,
+      color: 0x991b1b,
+      roughness: 0.72,
+    });
+    const roofTileMat = new THREE.MeshStandardMaterial({
+      color: 0x374151,
+      roughness: 0.75,
+    });
+    const graniteMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.65 });
+    const bronzeGlow = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      metalness: 0.75,
+      roughness: 0.3,
+      emissive: 0xf97316,
+      emissiveIntensity: 0.65,
+    });
+
+    // 236m x 168m 泉州白石板大院地坪
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(236, 0.24, 168), courtyardMat);
+    floor.position.set(0, 0.08, 0);
+    floor.receiveShadow = true;
+    compound.add(floor);
+
+    // 红砖宫墙（南侧中央留出 32m 宽紫云山门通道）
+    const wallGeos: THREE.BufferGeometry[] = [];
+    const capGeos: THREE.BufferGeometry[] = [];
+    const pushWall = (w: number, d: number, x: number, z: number) => {
+      const wg = new THREE.BoxGeometry(w, 3.4, d);
+      wg.translate(x, 1.7, z);
+      wallGeos.push(wg);
+      const cg = new THREE.BoxGeometry(w + 0.5, 0.38, d + 0.5);
+      cg.translate(x, 3.55, z);
+      capGeos.push(cg);
+    };
+    pushWall(236, 0.8, 0, -83.5); // 北院墙
+    pushWall(0.8, 168, -117.5, 0); // 西院墙
+    pushWall(0.8, 168, 117.5, 0); // 东院墙
+    pushWall(98, 0.8, -68.5, 83.5); // 南院墙西段
+    pushWall(98, 0.8, 68.5, 83.5); // 南院墙东段
+
+    const mergedWalls = mergeGeometries(wallGeos, false);
+    const mergedCaps = mergeGeometries(capGeos, false);
+    for (const g of wallGeos) g.dispose();
+    for (const g of capGeos) g.dispose();
+    if (mergedWalls) compound.add(new THREE.Mesh(mergedWalls, redWallMat));
+    if (mergedCaps) compound.add(new THREE.Mesh(mergedCaps, roofTileMat));
+
+    // 东西双塔八角花岗岩拜台基座（东塔 dx = +90.5, dz = +9.6；西塔 dx = -91.2, dz = +9.6）
+    for (const tx of [-91.2, 90.5]) {
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(16.5, 17.8, 0.55, 8), graniteMat);
+      plinth.position.set(tx, 0.32, 9.6);
+      plinth.receiveShadow = true;
+      compound.add(plinth);
+    }
+
+    // 中轴拜庭紫云青铜大香炉 (-454, -180)
+    const censer = new THREE.Group();
+    censer.position.set(0, 0.2, 30);
+    const basePed = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 0.45, 12), graniteMat);
+    basePed.position.y = 0.22;
+    const cauldron = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.05, 1.35, 16), bronzeGlow);
+    cauldron.position.y = 1.1;
+    const ember = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.15, 0.15, 16),
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xff5500, emissiveIntensity: 2.6 })
+    );
+    ember.position.y = 1.75;
+    censer.add(basePed, cauldron, ember);
+    compound.add(censer);
+
+    this.group.add(compound);
+    this.interactables.push({
+      id: 'kaiyuan_incense',
+      label: '开元寺紫云宝鼎香炉',
+      promptText: '按 [E] 在「开元寺大雄宝殿前香炉」上香祈福（+15经验）',
+      x: -454,
+      z: -180,
+      radius: 13,
+      kind: 'incense',
+    });
+  }
+
+  /**
+   * 2. 泉州特色古早味面线糊街头大排档（支持摆摊加料经营小游戏 + 接外卖单！）
+   */
+  private buildMianxianhuStall(x: number, z: number, rotY: number, id: string, title: string) {
+    const baseY = this.getElevation(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, baseY, z);
+    g.rotation.y = rotY;
+
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.22 });
+    const redStoolMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });
+    const soupGlow = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.4,
+    });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.75 });
+
+    // 木制面线糊餐车 + 不锈钢保温大汤锅 + 8 格配料盘（醋肉/卤大肠/海蛎/油条）
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.05, 1.35), woodMat);
+    cart.position.set(0, 0.55, 0);
+    cart.castShadow = true;
+
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.45, 0.52, 18), steelMat);
+    pot.position.set(-0.95, 1.3, 0);
+    const soup = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 18), soupGlow);
+    soup.position.set(-0.95, 1.54, 0);
+
+    // 汤锅热气光圈
+    const steam = new THREE.Mesh(
+      new THREE.RingGeometry(0.18, 0.36, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0xfffbeb,
+        transparent: true,
+        opacity: 0.48,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    steam.rotation.x = -Math.PI / 2;
+    steam.position.set(-0.95, 1.85, 0);
+    this.steamRings.push(steam);
+
+    // 遮阳红棚架与发光门头牌匾
+    for (const px of [-1.75, 1.75]) {
+      for (const pz of [-0.55, 0.55]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.5, 8), steelMat);
+        post.position.set(px, 1.8, pz);
+        g.add(post);
+      }
+    }
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.16, 2.2), canopyMat);
+    roof.position.set(0, 3.08, 0);
+
+    const signTex = makePlaqueTexture('古早味面线糊 · 摆摊', '醋肉 · 卤大肠 · 蟳埔海蛎 · 油条');
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(4.0, 0.85, 0.16),
+      new THREE.MeshStandardMaterial({
+        map: signTex,
+        emissiveMap: signTex,
+        emissive: new THREE.Color(0xffe4b5),
+        emissiveIntensity: 0.85,
+      })
+    );
+    signBoard.position.set(0, 2.68, 0.72);
+
+    // 街边两张食客小矮桌与红塑料凳
+    for (const tx of [-1.8, 1.8]) {
+      const tbl = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.68, 1.1), woodMat);
+      tbl.position.set(tx, 0.34, 2.25);
+      for (const sx of [-0.75, 0.75]) {
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.36), redStoolMat);
+        st.position.set(tx + sx, 0.21, 2.25);
+        g.add(st);
+      }
+      g.add(tbl);
+    }
+
+    g.add(cart, pot, soup, steam, roof, signBoard);
+    this.group.add(g);
+
+    this.interactables.push({
+      id,
+      label: title,
+      promptText: `按 [E] 在「${title}」摆摊加料卖面线糊赚钱（或按 Z 接外卖）`,
+      x,
+      z,
+      radius: 11,
+      kind: 'mianxianhu_stall',
+    });
+  }
+
+  /**
+   * 3. 晋江大桥南岸下桥引坡补齐（与 bridge.glb 南端 z=2424, y=6.8m 毫米级平顺衔接，实现南北双向通车）
+   */
+  private buildJinjiangBridgeSouthRamp() {
+    // bridge.glb 挂载于 (3110, 0.3, 2198), rotY = 0 -> 北引坡 z:2198..2224, 主桥面 z:2224..2424 (顶面 y=6.8m)
+    const rampLen = Math.hypot(34, 6.5);
+    const pitch = Math.atan2(6.5, 34);
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.55 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 });
+
+    const rampGroup = new THREE.Group();
+    rampGroup.position.set(3110, 3.55, 2441);
+    rampGroup.rotation.x = pitch;
+
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.55, rampLen), asphaltMat);
+    rampGroup.add(deck);
+    for (const sx of [-7.1, 7.1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.95, rampLen), concreteMat);
+      rail.position.set(sx, 0.55, 0);
+      rampGroup.add(rail);
+    }
+    this.group.add(rampGroup);
+  }
+
+  /**
+   * 4. 北宋洛阳古桥（万安桥）南北桥头条石踏道斜坡 + 蔡襄祠石牌坊与镇风宋塔
+   */
+  private buildLuoyangBridgePlazas(textures: ArchitecturalTextures) {
+    // luoyang-bridge.glb 挂载于 (8814, 0.0, -4275), rotY = 0 -> 桥面 z ∈ [-4335, -4215], 顶高 y = 3.65m
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: textures.stoneRoadMap,
+      color: 0x9ca3af,
+      roughness: 0.85,
+    });
+    const redWoodMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.7 });
+
+    // 南北两端石阶斜坡 (长 20m，从岸高 1.5m 平缓升至桥面 3.65m)
+    const slopeLen = Math.hypot(20, 2.15);
+    const pitch = Math.atan2(2.15, 20);
+    for (const dir of [-1, 1]) {
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.65, slopeLen), stoneMat);
+      ramp.position.set(8814, 2.45, -4275 + dir * 70);
+      ramp.rotation.x = dir * pitch;
+      this.group.add(ramp);
+    }
+
+    // 南桥头古街石板广场 + 蔡襄纪念牌坊 + 连接西侧洛阳大道的石板古街
+    const southPlaza = new THREE.Mesh(new THREE.BoxGeometry(46, 0.25, 42), stoneMat);
+    southPlaza.position.set(8814, 1.52, -4175);
+    southPlaza.receiveShadow = true;
+    const linkStreet = new THREE.Mesh(new THREE.BoxGeometry(360, 0.22, 11), stoneMat);
+    linkStreet.position.set(8645, 1.52, -4175);
+    this.group.add(southPlaza, linkStreet);
+
+    // 宋代四柱三间石牌坊
+    const arch = new THREE.Group();
+    arch.position.set(8814, 1.6, -4194);
+    for (const px of [-4.6, -1.9, 1.9, 4.6]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 5.8, 0.48), stoneMat);
+      col.position.set(px, 2.9, 0);
+      arch.add(col);
+    }
+    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.75, 0.85), redWoodMat);
+    topBeam.position.set(0, 5.9, 0);
+    const plaqueTex = makePlaqueTexture('万安桥 · 洛阳古桥', '北宋皇祐五年 · 中国四大古桥');
+    const plaque = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 1.15, 0.22),
+      new THREE.MeshStandardMaterial({
+        map: plaqueTex,
+        emissiveMap: plaqueTex,
+        emissive: new THREE.Color(0xffe4b5),
+        emissiveIntensity: 0.65,
+      })
+    );
+    plaque.position.set(0, 5.1, 0);
+    arch.add(topBeam, plaque);
+    this.group.add(arch);
+  }
+
+  /**
+   * 5. 蟳埔民俗村蚝壳厝聚落、簪花围牌坊、观海渔港栈道渔船 + 东海至蟳埔沿海景观柏油大道
+   */
+  private buildXunpuHarborVillageAndRoad(textures: ArchitecturalTextures) {
+    // 东海摩天轮路口 (6035, 2590) -> 蟳埔民俗村牌坊 (7330, 2172) 沿海景观连接公路（彻底打通东海与蟳埔路网！）
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      map: textures.asphaltRoadMap,
+      color: 0x252e3a,
+      roughness: 0.38,
+    });
+    const roadPts: [number, number][] = [
+      [6035, 2542],
+      [6260, 2450],
+      [6680, 2320],
+      [7080, 2210],
+      [7330, 2170],
+      [7480, 2175],
+    ];
+    const roadGeos: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < roadPts.length - 1; i++) {
+      const [x1, z1] = roadPts[i];
+      const [x2, z2] = roadPts[i + 1];
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      const y1 = this.getElevation(x1, z1) + 0.18;
+      const y2 = this.getElevation(x2, z2) + 0.18;
+      const euler = new THREE.Euler(-Math.atan2(y2 - y1, len), Math.atan2(dx, dz), 0, 'YXZ');
+      const m4 = new THREE.Matrix4().makeRotationFromEuler(euler);
+      m4.setPosition((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
+      const seg = new THREE.BoxGeometry(13, 0.18, len + 5);
+      seg.applyMatrix4(m4);
+      roadGeos.push(seg);
+    }
+    const mergedRoad = mergeGeometries(roadGeos, false);
+    for (const g of roadGeos) g.dispose();
+    if (mergedRoad) this.group.add(new THREE.Mesh(mergedRoad, asphaltMat));
+
+    // 蟳埔古村石板广场 + 蚝壳小院副落 + 村口「蟳埔民俗村·簪花围」牌坊
+    const baseY = this.getElevation(7330, 2204);
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: textures.stoneRoadMap,
+      color: 0xa8a29e,
+      roughness: 0.85,
+    });
+    const oysterMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.92 });
+    const brickMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72 });
+    const woodPierMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 });
+
+    const villagePlaza = new THREE.Mesh(new THREE.BoxGeometry(135, 0.22, 165), stoneMat);
+    villagePlaza.position.set(7330, baseY + 0.08, 2245);
+    villagePlaza.receiveShadow = true;
+    this.group.add(villagePlaza);
+
+    // 两侧伴生蚝壳红砖小古厝群（烘托完整渔村街巷氛围）
+    const sideHouses: [number, number, number][] = [
+      [7292, 2208, 0.12],
+      [7368, 2208, -0.1],
+      [7295, 2245, 0.05],
+      [7366, 2246, -0.08],
+    ];
+    for (const [hx, hz, ry] of sideHouses) {
+      const house = new THREE.Group();
+      house.position.set(hx, baseY + 0.18, hz);
+      house.rotation.y = ry;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(15, 4.6, 10), oysterMat);
+      body.position.y = 2.3;
+      body.castShadow = true;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(15.3, 0.65, 10.3), brickMat);
+      trim.position.y = 4.55;
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.55, 0.45), brickMat);
+      ridge.position.y = 5.65;
+      house.add(body, trim, ridge);
+      this.group.add(house);
+    }
+
+    // 村口牌坊 (7330, 2174)
+    const gate = new THREE.Group();
+    gate.position.set(7330, baseY + 0.15, 2174);
+    for (const px of [-5.2, 5.2]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 6.4, 12), brickMat);
+      col.position.set(px, 3.2, 0);
+      gate.add(col);
+    }
+    const gateTex = makePlaqueTexture('蟳埔民俗村 · 簪花围', '千年蚝壳厝 · 海丝渔女风情');
+    const gateBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(9.8, 1.5, 0.28),
+      new THREE.MeshStandardMaterial({
+        map: gateTex,
+        emissiveMap: gateTex,
+        emissive: new THREE.Color(0xffe4b5),
+        emissiveIntensity: 0.78,
+      })
+    );
+    gateBoard.position.set(0, 5.4, 0);
+    gate.add(gateBoard);
+    this.group.add(gate);
+
+    // 南岸伸入泉州湾渔港的观海木栈桥与停泊彩绘闽南渔船 (z: 2325 -> 2415)
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.32, 92), woodPierMat);
+    pier.position.set(7330, 1.55, 2370);
+    this.group.add(pier);
+    for (let pz = 2332; pz <= 2412; pz += 14) {
+      for (const px of [-3.6, 3.6]) {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 3.4, 8), woodPierMat);
+        pile.position.set(7330 + px, 0.1, pz);
+        this.group.add(pile);
+      }
+    }
+
+    // 3 艘随海浪轻轻摇曳的闽南红蓝彩绘渔船
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.6 });
+    const cabinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const boatOffsets: [number, number, number][] = [
+      [7312, 2402, 0.2],
+      [7348, 2398, -0.35],
+      [7368, 2425, 0.55],
+    ];
+    for (let i = 0; i < boatOffsets.length; i++) {
+      const [bx, bz, ry] = boatOffsets[i];
+      const boat = new THREE.Group();
+      boat.position.set(bx, 0.25, bz);
+      boat.rotation.y = ry;
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 9.8), hullMat);
+      hull.position.y = 0.35;
+      const prow = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 2.6), brickMat);
+      prow.position.set(0, 0.55, 5.2);
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.6, 3.2), cabinMat);
+      cabin.position.set(0, 1.45, -1.2);
+      boat.add(hull, prow, cabin);
+      this.group.add(boat);
+      this.fishingBoats.push({ group: boat, baseY: 0.25, phase: i * 2.1 });
+    }
+  }
+
+  /**
+   * 6. 清源山南麓·宋代老君岩景区石埕拜台与进山接驳山道（背靠清源山翠绿主峰 618, -1765）
+   */
+  private buildQingyuanLaojunApproach(textures: ArchitecturalTextures) {
+    const baseY = this.getElevation(618, -1765);
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: textures.stoneRoadMap,
+      color: 0xa8a29e,
+      roughness: 0.85,
+    });
+
+    const terrace = new THREE.Mesh(new THREE.BoxGeometry(58, 0.3, 58), stoneMat);
+    terrace.position.set(618, baseY + 0.06, -1765);
+    terrace.receiveShadow = true;
+    this.group.add(terrace);
+
+    // 连接南侧泉山路 (618, -1665) 至老君岩山门拜台 (618, -1738) 的登山石板御道
+    const yRoad = this.getElevation(618, -1665);
+    const len = 76;
+    const dy = baseY - yRoad;
+    const approach = new THREE.Mesh(new THREE.BoxGeometry(10, 0.28, Math.hypot(len, dy)), stoneMat);
+    approach.position.set(618, (baseY + yRoad) * 0.5 + 0.1, -1702);
+    approach.rotation.x = Math.atan2(dy, len);
+    this.group.add(approach);
+
+    // 老君岩后方清源山苍翠山林与嶙峋山石背景群（营造纯粹苍翠山麓道境）
+    const pineMat = new THREE.MeshStandardMaterial({ color: 0x1b4332, roughness: 0.85 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a321f, roughness: 0.9 });
+    const pineGeos: THREE.BufferGeometry[] = [];
+    const trunkGeos: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 36; i++) {
+      const ang = Math.PI + (i / 35 - 0.5) * 2.2; // 环绕北侧山坡
+      const rad = 32 + (i % 5) * 14;
+      const tx = 618 + Math.sin(ang) * rad;
+      const tz = -1765 + Math.cos(ang) * rad;
+      const ty = this.getElevation(tx, tz);
+      const sc = 1.1 + (i % 4) * 0.35;
+      const trk = new THREE.CylinderGeometry(0.18 * sc, 0.28 * sc, 2.8 * sc, 7);
+      trk.translate(tx, ty + 1.4 * sc, tz);
+      trunkGeos.push(trk);
+      const crown1 = new THREE.ConeGeometry(2.2 * sc, 4.5 * sc, 8);
+      crown1.translate(tx, ty + 4.2 * sc, tz);
+      const crown2 = new THREE.ConeGeometry(1.7 * sc, 3.6 * sc, 8);
+      crown2.translate(tx, ty + 6.4 * sc, tz);
+      pineGeos.push(crown1, crown2);
+    }
+    const mTrunks = mergeGeometries(trunkGeos, false);
+    const mPines = mergeGeometries(pineGeos, false);
+    for (const g of trunkGeos) g.dispose();
+    for (const g of pineGeos) g.dispose();
+    if (mTrunks) this.group.add(new THREE.Mesh(mTrunks, trunkMat));
+    if (mPines) this.group.add(new THREE.Mesh(mPines, pineMat));
+  }
+
+  /**
+   * 7. 浦西万达江滨亲水广场 · 24 柱音乐激光喷泉水秀（位于晋江北岸 1480, 1875）
+   */
+  private buildWandaRiversideFountain(textures: ArchitecturalTextures) {
+    const fx = 1480;
+    const fz = 1875;
+    const baseY = Math.max(0.8, this.getElevation(fx, fz));
+    const g = new THREE.Group();
+    g.position.set(fx, baseY, fz);
+
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: textures.stoneRoadMap,
+      color: 0x94a3b8,
+      roughness: 0.72,
+    });
+    const poolRimMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.65,
+      roughness: 0.25,
+    });
+
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(56, 0.35, 38), stoneMat);
+    plaza.receiveShadow = true;
+    const pool = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 14.2, 0.65, 32), poolRimMat);
+    pool.position.y = 0.25;
+    const poolWater = new THREE.Mesh(
+      new THREE.CylinderGeometry(12.8, 12.8, 0.1, 32),
+      new THREE.MeshStandardMaterial({
+        color: 0x0ea5e9,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.65,
+        roughness: 0.1,
+      })
+    );
+    poolWater.position.y = 0.58;
+    g.add(plaza, pool, poolWater);
+
+    const jetColors = [0x38bdf8, 0xf472b6, 0xfbbf24, 0x34d399];
+    const jetGeo = new THREE.CylinderGeometry(0.16, 0.32, 1.0, 8);
+    jetGeo.translate(0, 0.5, 0);
+
+    for (let ring = 0; ring < 2; ring++) {
+      const count = ring === 0 ? 8 : 16;
+      const rad = ring === 0 ? 4.2 : 9.4;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2;
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xe0f2fe,
+          emissive: jetColors[(i + ring) % jetColors.length],
+          emissiveIntensity: 1.85,
+          transparent: true,
+          opacity: 0.86,
+        });
+        const jet = new THREE.Mesh(jetGeo, mat);
+        jet.position.set(Math.cos(ang) * rad, 0.6, Math.sin(ang) * rad);
+        g.add(jet);
+        this.fountainJets.push({ mesh: jet, mat, ring, phase: i * 0.55 + ring * 1.4 });
+      }
+    }
+
+    this.group.add(g);
+    this.interactables.push({
+      id: 'riverside_fountain',
+      label: '丰泽江滨·音乐喷泉水秀广场',
+      promptText: '按 [E] 在「江滨音乐喷泉观景台」燃放盛大江景礼花！',
+      x: fx,
+      z: fz - 12,
+      radius: 18,
+      kind: 'fountain',
+    });
+  }
+
+  /**
+   * 8. 全城任意视角正前方高可见度 3D 璀璨礼花绽放（按 G 键或按钮触发）
+   */
+  public launchFirework(x: number, yBase: number, z: number, customHeight?: number) {
+    const count = 160;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const velocities = new Float32Array(count * 3);
+
+    const palette = [
+      new THREE.Color(0xff4ecd),
+      new THREE.Color(0x38bdf8),
+      new THREE.Color(0xfbbf24),
+      new THREE.Color(0x34d399),
+      new THREE.Color(0xff5e7e),
+      new THREE.Color(0xfffbeb),
+    ];
+    const mainCol = palette[Math.floor(Math.random() * (palette.length - 1))];
+    const subCol = palette[(Math.floor(Math.random() * (palette.length - 1)) + 2) % palette.length];
+    const coreCol = palette[5];
+    const burstY = yBase + (customHeight ?? 14 + Math.random() * 8);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = burstY;
+      positions[i * 3 + 2] = z;
+
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const spd = 7 + Math.random() * 14;
+      velocities[i * 3] = spd * Math.sin(phi) * Math.cos(theta);
+      velocities[i * 3 + 1] = spd * Math.cos(phi) + 2.5;
+      velocities[i * 3 + 2] = spd * Math.sin(phi) * Math.sin(theta);
+
+      const c = i % 5 === 0 ? coreCol : i % 2 === 0 ? subCol : mainCol;
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    // 赋予大包围球防止视锥裁剪误剔除动态扩散粒子
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, burstY, z), 90);
+
+    const mat = new THREE.PointsMaterial({
+      size: 3.8,
+      vertexColors: true,
+      transparent: true,
+      opacity: 1.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    points.userData.excludePlanarReflection = true;
+    this.group.add(points);
+    this.fireworks.push({ points, velocities, age: 0, maxAge: 2.6 });
+  }
+
+  /**
+   * 9. 全城任意地点放飞暖橙祈福孔明灯（按 L 键触发）
+   */
+  public launchSkyLantern(x: number, yBase: number, z: number) {
+    const lantern = new THREE.Group();
+    lantern.position.set(
+      x + (Math.random() - 0.5) * 6,
+      yBase + 2.4,
+      z + (Math.random() - 0.5) * 6
+    );
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.28, 1.05, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xffedd5,
+        emissive: 0xf97316,
+        emissiveIntensity: 2.4,
+        roughness: 0.4,
+      })
+    );
+    const flame = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    flame.position.y = -0.45;
+    lantern.add(body, flame);
+    this.group.add(lantern);
+
+    this.skyLanterns.push({
+      group: lantern,
+      speedY: 3.4 + Math.random() * 1.4,
+      swayPhase: Math.random() * Math.PI * 2,
+      age: 0,
+    });
+  }
+
+  public update(dt: number, elapsed: number) {
+    // 1. 音乐喷泉律动升降
+    for (const j of this.fountainJets) {
+      const wave = Math.sin(elapsed * 3.4 + j.phase) * 0.5 + 0.5;
+      const h = (j.ring === 0 ? 6.5 : 3.8) + wave * (j.ring === 0 ? 11.5 : 6.8);
+      j.mesh.scale.y = h;
+    }
+
+    // 2. 面线糊汤锅热气升腾动画
+    for (let i = 0; i < this.steamRings.length; i++) {
+      const s = this.steamRings[i];
+      const t = (elapsed * 0.75 + i * 0.5) % 1;
+      s.position.y = 1.65 + t * 0.85;
+      s.scale.setScalar(0.8 + t * 1.1);
+      (s.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.5;
+    }
+
+    // 3. 蟳埔渔港彩绘渔船海浪轻摇
+    for (const b of this.fishingBoats) {
+      b.group.position.y = b.baseY + Math.sin(elapsed * 1.8 + b.phase) * 0.08;
+      b.group.rotation.z = Math.sin(elapsed * 1.5 + b.phase) * 0.045;
+    }
+
+    // 4. 祈福孔明灯冉冉升空
+    for (let i = this.skyLanterns.length - 1; i >= 0; i--) {
+      const l = this.skyLanterns[i];
+      l.age += dt;
+      l.group.position.y += l.speedY * dt;
+      l.group.position.x += Math.sin(elapsed * 1.2 + l.swayPhase) * 0.6 * dt;
+      if (l.age > 26) {
+        this.group.remove(l.group);
+        this.skyLanterns.splice(i, 1);
+      }
+    }
+
+    // 5. 3D 烟花重力散落与渐隐
+    for (let i = this.fireworks.length - 1; i >= 0; i--) {
+      const fw = this.fireworks[i];
+      fw.age += dt;
+      if (fw.age >= fw.maxAge) {
+        this.group.remove(fw.points);
+        fw.points.geometry.dispose();
+        (fw.points.material as THREE.Material).dispose();
+        this.fireworks.splice(i, 1);
+        continue;
+      }
+      const pos = fw.points.geometry.attributes.position as THREE.BufferAttribute;
+      for (let p = 0; p < pos.count; p++) {
+        fw.velocities[p * 3 + 1] -= 9.5 * dt;
+        pos.setXYZ(
+          p,
+          pos.getX(p) + fw.velocities[p * 3] * dt,
+          pos.getY(p) + fw.velocities[p * 3 + 1] * dt,
+          pos.getZ(p) + fw.velocities[p * 3 + 2] * dt
+        );
+      }
+      pos.needsUpdate = true;
+      (fw.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - fw.age / fw.maxAge);
+    }
+  }
+
+  public dispose() {
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry) m.geometry.dispose();
+    });
+  }
+}

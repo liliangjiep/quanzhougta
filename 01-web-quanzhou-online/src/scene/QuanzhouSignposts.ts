@@ -20,8 +20,9 @@ export const QUANZHOU_ROAD_SIGNS: RoadSignConfig[] = [
   { title: '浦西万达广场', sub: 'Puxi Wanda Plaza', x: 1420, z: 1430, rotY: 0, kind: 'highway' },
   { title: '晋江大桥', sub: 'Jinjiang Bridge ->', x: 2980, z: 2150, rotY: 0.4, kind: 'highway' },
   { title: '东海泰禾 · 泉州之眼', sub: 'Donghai Taihe Mall', x: 5980, z: 2560, rotY: 0, kind: 'highway' },
-  { title: '蟳埔民俗村', sub: 'Xunpu Village · 簪花围', x: 7260, z: 2150, rotY: 0, kind: 'highway' },
-  { title: '洛阳古桥', sub: 'Luoyang Bridge · 宋代石桥', x: 8740, z: -4200, rotY: 0.3, kind: 'highway' },
+  { title: '蟳埔民俗村', sub: 'Xunpu Village · 簪花围', x: 7285, z: 2170, rotY: 0, kind: 'highway' },
+  { title: '清源山 · 老君岩', sub: 'Qingyuan Mt · Laojun Rock', x: 608, z: -1685, rotY: 0, kind: 'highway' },
+  { title: '洛阳古桥', sub: 'Luoyang Bridge · 宋代石桥', x: 8795, z: -4170, rotY: 0, kind: 'highway' },
 ];
 
 /**
@@ -30,7 +31,7 @@ export const QUANZHOU_ROAD_SIGNS: RoadSignConfig[] = [
 export function getQuanzhouLocationLabel(x: number, z: number, elev: number): string {
   if (x > 6150 && x <= 6520 && Math.abs(z - 2590) < 160) return '泉州湾 · 泉州湾跨海大桥';
   if (x >= 5200 && x <= 6200 && Math.abs(z - 2595) < 220) return '丰泽区 · 东海滨海CBD大道';
-  if (Math.hypot(x + 920, z + 2680) < 260) return '清源山 · 宋代老君岩造像';
+  if (Math.hypot(x - 618, z + 1765) < 260) return '清源山 · 宋代老君岩造像';
   if (z < -650 && elev > 35) return '清源山 · 国家风景名胜区';
   if (x > 1200 && z > 1500 && z < 3800 && elev < 1.5 && Math.hypot(x - 6088, z - 2649) > 350) {
     return '晋江下游 / 泉州湾水域';
