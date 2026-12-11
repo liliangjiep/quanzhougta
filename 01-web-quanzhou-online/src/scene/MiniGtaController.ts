@@ -19,8 +19,10 @@ export interface NpcWalker {
   group: THREE.Group;
   name: string;
   dialog: string;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
+  leftLeg: THREE.Object3D;
+  rightLeg: THREE.Object3D;
+  leftArm?: THREE.Object3D;
+  rightArm?: THREE.Object3D;
   axis: 'x' | 'z';
   dir: 1 | -1;
   speed: number;
@@ -41,10 +43,10 @@ export class MiniGtaController {
   private pantsMat!: THREE.MeshStandardMaterial;
   private hatGroup = new THREE.Group();
 
-  private playerLeftArm!: THREE.Mesh;
-  private playerRightArm!: THREE.Mesh;
-  private playerLeftLeg!: THREE.Mesh;
-  private playerRightLeg!: THREE.Mesh;
+  private playerLeftArm!: THREE.Object3D;
+  private playerRightArm!: THREE.Object3D;
+  private playerLeftLeg!: THREE.Object3D;
+  private playerRightLeg!: THREE.Object3D;
   private playerMixer: THREE.AnimationMixer | null = null;
   private playerIdleAction: THREE.AnimationAction | null = null;
   private playerRunAction: THREE.AnimationAction | null = null;
@@ -115,51 +117,115 @@ export class MiniGtaController {
       this.playerWarshipGroup
     );
 
-    void this.tryLoadExternalPlayer();
+    void this.tryLoadStylizedPlayerAndNpcs();
     void this.tryLoadExternalModel('/models/scooter.glb', this.scooterGroup, 1.45);
+    void this.tryLoadExternalModel('/models/quanzhou-xiaobai.glb', this.playerXiaobaiGroup, 2.24);
     void this.tryLoadPlayerCarModel();
     void this.tryLoadPlayerTankModel();
     void this.tryLoadPlayerWarshipModel();
   }
 
-  private async tryLoadExternalPlayer() {
+  /**
+   * 加载 Blender 5.3 圆润 3D 潮流市民精模 (/models/stylized-citizen.glb)，全面替换主角与全城 NPC 方块火柴人，
+   * 同时完整绑定捏脸肤色、发色、服饰换装材质、头顶簪花围挂点与肩胯四肢摆动关节！
+   */
+  private async tryLoadStylizedPlayerAndNpcs() {
     try {
-      const res = await fetch('/models/player.glb', { method: 'HEAD' });
-      const ct = res.headers.get('content-type') || '';
-      if (!res.ok || ct.includes('text/html')) return;
-      const gltf = await new GLTFLoader().loadAsync('/models/player.glb');
-      const model = gltf.scene;
-      const box = new THREE.Box3().setFromObject(model);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      if (size.y > 0.01) {
-        model.scale.setScalar(1.85 / size.y);
-      }
-      const scaledBox = new THREE.Box3().setFromObject(model);
-      model.position.y -= scaledBox.min.y;
-      model.traverse((c) => {
-        if ((c as THREE.Mesh).isMesh) {
-          c.castShadow = true;
+      const gltf = await new GLTFLoader().loadAsync('/models/stylized-citizen.glb');
+      const proto = gltf.scene;
+
+      // 1. 升级主角模型
+      const playerModel = proto.clone(true);
+      playerModel.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+          if (m.name.includes('Char_Head') || m.name.includes('Char_Arm')) {
+            m.material = this.skinMat;
+          } else if (m.name.includes('Char_Hair')) {
+            m.material = this.hairMat;
+          } else if (m.name.includes('Char_Torso')) {
+            m.material = this.torsoMat;
+          } else if (m.name.includes('Char_Leg')) {
+            m.material = this.pantsMat;
+          }
         }
+        if (c.name === 'Char_ArmL') this.playerLeftArm = c;
+        if (c.name === 'Char_ArmR') this.playerRightArm = c;
+        if (c.name === 'Char_LegL') this.playerLeftLeg = c;
+        if (c.name === 'Char_LegR') this.playerRightLeg = c;
       });
 
+      this.hatGroup.position.set(0, 1.84, 0);
       while (this.playerGroup.children.length > 0) {
         this.playerGroup.remove(this.playerGroup.children[0]);
       }
-      this.playerGroup.add(model);
+      this.playerGroup.add(playerModel, this.hatGroup);
 
-      if (gltf.animations.length > 0) {
-        this.playerMixer = new THREE.AnimationMixer(model);
-        this.playerIdleAction = this.playerMixer.clipAction(gltf.animations[0]);
-        this.playerRunAction =
-          gltf.animations.length > 1
-            ? this.playerMixer.clipAction(gltf.animations[1])
-            : this.playerIdleAction;
-        this.playerIdleAction.play();
+      // 2. 全面升级全城所有步行 NPC 为圆润 3D 市民人偶（含西街/蟳埔簪花女头顶精致簪花围！）
+      const npcHairColors = [0x374151, 0x18181b, 0x4b5563, 0x1e293b, 0x27272a, 0x334155];
+      const npcPantsColors = [0x1e293b, 0x312e81, 0x1f2937, 0x0f172a, 0x3730a3, 0x1e3a8a];
+      const npcShirtColors = [0xf59e0b, 0xec4899, 0x10b981, 0x6366f1, 0xf43f5e, 0x0ea5e9];
+
+      for (let i = 0; i < this.npcs.length; i++) {
+        const npcRec = this.npcs[i];
+        const clone = proto.clone(true);
+        const sMat = new THREE.MeshStandardMaterial({ color: 0xf6cba3, roughness: 0.65 });
+        const hMat = new THREE.MeshStandardMaterial({ color: npcHairColors[i % npcHairColors.length], roughness: 0.72 });
+        const tMat = new THREE.MeshStandardMaterial({ color: npcShirtColors[i % npcShirtColors.length], roughness: 0.65 });
+        const pMat = new THREE.MeshStandardMaterial({ color: npcPantsColors[i % npcPantsColors.length], roughness: 0.78 });
+
+        clone.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (m.isMesh) {
+            m.castShadow = true;
+            if (m.name.includes('Char_Head') || m.name.includes('Char_Arm')) m.material = sMat;
+            else if (m.name.includes('Char_Hair')) m.material = hMat;
+            else if (m.name.includes('Char_Torso')) m.material = tMat;
+            else if (m.name.includes('Char_Leg')) m.material = pMat;
+          }
+          if (c.name === 'Char_LegL') npcRec.leftLeg = c;
+          if (c.name === 'Char_LegR') npcRec.rightLeg = c;
+          if (c.name === 'Char_ArmL') npcRec.leftArm = c;
+          if (c.name === 'Char_ArmR') npcRec.rightArm = c;
+        });
+
+        // 为「簪花小妹」与「蟳埔簪花阿婆」戴上圆润立体蟳埔簪花围花环
+        if (npcRec.name.includes('簪花')) {
+          const crown = this.createZanhuaCrownGroup();
+          crown.position.set(0, 1.84, 0);
+          clone.add(crown);
+        }
+
+        while (npcRec.group.children.length > 0) {
+          npcRec.group.remove(npcRec.group.children[0]);
+        }
+        npcRec.group.add(clone);
       }
     } catch {
-      // 未放置 player.glb 时保留内置像素人
+      // 回退至内置模型
     }
+  }
+
+  private createZanhuaCrownGroup(): THREE.Group {
+    const crown = new THREE.Group();
+    const flowerColors = [0xf43f5e, 0xfbbf24, 0xf472b6, 0xfb7185, 0xc084fc, 0xfef08a];
+    const centerMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.4 });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const col = flowerColors[i % flowerColors.length];
+      const petal = new THREE.Mesh(
+        new THREE.SphereGeometry(0.068, 10, 8),
+        new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.22, roughness: 0.5 })
+      );
+      petal.scale.set(1.1, 0.72, 1.1);
+      petal.position.set(Math.cos(a) * 0.225, 0.02 + (i % 2) * 0.018, Math.sin(a) * 0.235);
+      const bud = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), centerMat);
+      bud.position.set(Math.cos(a) * 0.235, 0.048 + (i % 2) * 0.018, Math.sin(a) * 0.245);
+      crown.add(petal, bud);
+    }
+    return crown;
   }
 
   private async tryLoadExternalModel(url: string, targetGroup: THREE.Group, targetHeight: number) {
@@ -282,34 +348,21 @@ export class MiniGtaController {
     }
 
     if (hat === 'zanhua') {
-      // 蟳埔簪花围：一圈绚丽像素鲜花花环
-      const flowerColors = [0xf43f5e, 0xfbbf24, 0xf472b6, 0xfb7185, 0xa855f7, 0xfef08a];
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const flower = new THREE.Mesh(
-          new THREE.BoxGeometry(0.18, 0.18, 0.18),
-          new THREE.MeshStandardMaterial({
-            color: flowerColors[i % flowerColors.length],
-            emissive: flowerColors[i % flowerColors.length],
-            emissiveIntensity: 0.25,
-          })
-        );
-        flower.position.set(Math.cos(a) * 0.3, 0.04, Math.sin(a) * 0.3);
-        this.hatGroup.add(flower);
-      }
+      // 蟳埔簪花围：圆润双层立体花瓣与花蕊花环
+      this.hatGroup.add(this.createZanhuaCrownGroup());
     } else if (hat === 'helmet') {
       const helmet = new THREE.Mesh(
-        new THREE.BoxGeometry(0.68, 0.32, 0.68),
-        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 })
+        new THREE.SphereGeometry(0.255, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.22, metalness: 0.15 })
       );
-      helmet.position.y = 0.02;
+      helmet.position.y = -0.06;
       this.hatGroup.add(helmet);
     } else if (hat === 'straw') {
       const brim = new THREE.Mesh(
-        new THREE.ConeGeometry(0.68, 0.28, 12),
-        new THREE.MeshStandardMaterial({ color: 0xd6b370, roughness: 0.85 })
+        new THREE.ConeGeometry(0.48, 0.22, 20),
+        new THREE.MeshStandardMaterial({ color: 0xd6b370, roughness: 0.82 })
       );
-      brim.position.y = 0.12;
+      brim.position.y = 0.08;
       this.hatGroup.add(brim);
     }
   }
@@ -1447,8 +1500,11 @@ export class MiniGtaController {
       }
       n.group.position.y = this.elevationSampler(n.group.position.x, n.group.position.z) + 0.16;
       const t = performance.now() * 0.007;
-      n.leftLeg.rotation.x = Math.sin(t) * 0.45;
-      n.rightLeg.rotation.x = -Math.sin(t) * 0.45;
+      const legSwing = Math.sin(t) * 0.45;
+      n.leftLeg.rotation.x = legSwing;
+      n.rightLeg.rotation.x = -legSwing;
+      if (n.leftArm) n.leftArm.rotation.x = -legSwing * 0.75;
+      if (n.rightArm) n.rightArm.rotation.x = legSwing * 0.75;
     }
   }
 }

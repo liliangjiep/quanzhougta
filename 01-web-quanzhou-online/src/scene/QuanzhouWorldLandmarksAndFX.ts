@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ArchitecturalTextures } from './ProceduralTextures';
 
@@ -73,6 +74,7 @@ export class QuanzhouWorldLandmarksAndFX {
   private fireworks: FireworkBurst[] = [];
   private fishingBoats: { group: THREE.Group; baseY: number; phase: number }[] = [];
   private steamRings: THREE.Mesh[] = [];
+  private loader = new GLTFLoader();
 
   constructor(
     textures: ArchitecturalTextures,
@@ -88,6 +90,52 @@ export class QuanzhouWorldLandmarksAndFX {
     this.buildXunpuHarborVillageAndRoad(textures);
     this.buildQingyuanLaojunApproach(textures);
     this.buildWandaRiversideFountain(textures);
+    this.mountScenicXiaobaiAndRiverBoats();
+  }
+
+  /**
+   * 在泉州钟楼与西街口停放精致「泉州小白」敞篷观光车，并在晋江大桥、洛阳古桥江面布置闽南彩绘翘头渔船
+   */
+  private mountScenicXiaobaiAndRiverBoats() {
+    void this.loader.loadAsync('/models/quanzhou-xiaobai.glb').then((gltf) => {
+      const spots: [number, number, number][] = [
+        [20, -10, -Math.PI / 2], // 钟楼东街口候客小白
+        [-214, -46, Math.PI / 2], // 西街步行街口候客小白
+        [7346, 2178, -0.25], // 蟳埔民俗村牌坊口观光小白
+      ];
+      for (const [x, z, ry] of spots) {
+        const xb = gltf.scene.clone(true);
+        xb.position.set(x, this.getElevation(x, z) + 0.16, z);
+        xb.rotation.y = ry;
+        xb.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+          }
+        });
+        this.group.add(xb);
+      }
+    }).catch(() => {});
+
+    void this.loader.loadAsync('/models/minnan-fishing-boat.glb').then((gltf) => {
+      const riverBoats: [number, number, number][] = [
+        [3055, 2295, 1.35], // 晋江大桥西侧江面
+        [3175, 2345, -1.45], // 晋江大桥东侧江面
+        [8782, -4265, 1.48], // 北宋洛阳古桥西侧洛阳江面
+        [8848, -4288, -1.62], // 北宋洛阳古桥东侧洛阳江面
+      ];
+      for (let i = 0; i < riverBoats.length; i++) {
+        const [bx, bz, ry] = riverBoats[i];
+        const boat = gltf.scene.clone(true);
+        boat.position.set(bx, 0.24, bz);
+        boat.rotation.y = ry;
+        boat.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+        });
+        this.group.add(boat);
+        this.fishingBoats.push({ group: boat, baseY: 0.24, phase: i * 1.7 });
+      }
+    }).catch(() => {});
   }
 
   /**
@@ -190,7 +238,7 @@ export class QuanzhouWorldLandmarksAndFX {
   }
 
   /**
-   * 2. 泉州特色古早味面线糊街头大排档（支持摆摊加料经营小游戏 + 接外卖单！）
+   * 2. 泉州特色古早味面线糊街头大排档（采用 Blender 5.3 飞檐弧面青瓦木构小吃亭精模 + 摆摊加料互动！）
    */
   private buildMianxianhuStall(x: number, z: number, rotY: number, id: string, title: string) {
     const baseY = this.getElevation(x, z);
@@ -198,29 +246,20 @@ export class QuanzhouWorldLandmarksAndFX {
     g.position.set(x, baseY, z);
     g.rotation.y = rotY;
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.22 });
-    const redStoolMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 });
-    const soupGlow = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.4,
-    });
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.75 });
+    void this.loader.loadAsync('/models/minnan-street-stall.glb').then((gltf) => {
+      const stall = gltf.scene;
+      stall.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      g.add(stall);
+    }).catch(() => {});
 
-    // 木制面线糊餐车 + 不锈钢保温大汤锅 + 8 格配料盘（醋肉/卤大肠/海蛎/油条）
-    const cart = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.05, 1.35), woodMat);
-    cart.position.set(0, 0.55, 0);
-    cart.castShadow = true;
-
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.45, 0.52, 18), steelMat);
-    pot.position.set(-0.95, 1.3, 0);
-    const soup = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 18), soupGlow);
-    soup.position.set(-0.95, 1.54, 0);
-
-    // 汤锅热气光圈
+    // 汤锅升腾热气光圈
     const steam = new THREE.Mesh(
-      new THREE.RingGeometry(0.18, 0.36, 16),
+      new THREE.RingGeometry(0.16, 0.34, 18),
       new THREE.MeshBasicMaterial({
         color: 0xfffbeb,
         transparent: true,
@@ -230,23 +269,12 @@ export class QuanzhouWorldLandmarksAndFX {
       })
     );
     steam.rotation.x = -Math.PI / 2;
-    steam.position.set(-0.95, 1.85, 0);
+    steam.position.set(-0.75, 1.65, 0.05);
     this.steamRings.push(steam);
-
-    // 遮阳红棚架与发光门头牌匾
-    for (const px of [-1.75, 1.75]) {
-      for (const pz of [-0.55, 0.55]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.5, 8), steelMat);
-        post.position.set(px, 1.8, pz);
-        g.add(post);
-      }
-    }
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.16, 2.2), canopyMat);
-    roof.position.set(0, 3.08, 0);
 
     const signTex = makePlaqueTexture('古早味面线糊 · 摆摊', '醋肉 · 卤大肠 · 蟳埔海蛎 · 油条');
     const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(4.0, 0.85, 0.16),
+      new THREE.BoxGeometry(4.1, 0.82, 0.16),
       new THREE.MeshStandardMaterial({
         map: signTex,
         emissiveMap: signTex,
@@ -254,21 +282,9 @@ export class QuanzhouWorldLandmarksAndFX {
         emissiveIntensity: 0.85,
       })
     );
-    signBoard.position.set(0, 2.68, 0.72);
+    signBoard.position.set(0, 2.86, 1.15);
 
-    // 街边两张食客小矮桌与红塑料凳
-    for (const tx of [-1.8, 1.8]) {
-      const tbl = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.68, 1.1), woodMat);
-      tbl.position.set(tx, 0.34, 2.25);
-      for (const sx of [-0.75, 0.75]) {
-        const st = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.36), redStoolMat);
-        st.position.set(tx + sx, 0.21, 2.25);
-        g.add(st);
-      }
-      g.add(tbl);
-    }
-
-    g.add(cart, pot, soup, steam, roof, signBoard);
+    g.add(steam, signBoard);
     this.group.add(g);
 
     this.interactables.push({
@@ -399,14 +415,13 @@ export class QuanzhouWorldLandmarksAndFX {
     for (const g of roadGeos) g.dispose();
     if (mergedRoad) this.group.add(new THREE.Mesh(mergedRoad, asphaltMat));
 
-    // 蟳埔古村石板广场 + 蚝壳小院副落 + 村口「蟳埔民俗村·簪花围」牌坊
+    // 蟳埔古村石板广场 + 精雕蚝壳厝古巷聚落 + 村口「蟳埔民俗村·簪花围」牌坊
     const baseY = this.getElevation(7330, 2204);
     const stoneMat = new THREE.MeshStandardMaterial({
       map: textures.stoneRoadMap,
       color: 0xa8a29e,
       roughness: 0.85,
     });
-    const oysterMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.92 });
     const brickMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72 });
     const woodPierMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.8 });
 
@@ -415,39 +430,49 @@ export class QuanzhouWorldLandmarksAndFX {
     villagePlaza.receiveShadow = true;
     this.group.add(villagePlaza);
 
-    // 两侧伴生蚝壳红砖小古厝群（烘托完整渔村街巷氛围）
-    const sideHouses: [number, number, number][] = [
-      [7292, 2208, 0.12],
-      [7368, 2208, -0.1],
-      [7295, 2245, 0.05],
-      [7366, 2246, -0.08],
-    ];
-    for (const [hx, hz, ry] of sideHouses) {
-      const house = new THREE.Group();
-      house.position.set(hx, baseY + 0.18, hz);
-      house.rotation.y = ry;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(15, 4.6, 10), oysterMat);
-      body.position.y = 2.3;
-      body.castShadow = true;
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(15.3, 0.65, 10.3), brickMat);
-      trim.position.y = 4.55;
-      const ridge = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.55, 0.45), brickMat);
-      ridge.position.y = 5.65;
-      house.add(body, trim, ridge);
-      this.group.add(house);
-    }
+    // 两侧伴生蚝壳红砖古厝聚落（直接克隆 Blender 5.3 精雕生蚝壳鳞片墙燕尾脊古厝，零简陋方块屋！）
+    void this.loader.loadAsync('/models/xunpu-oyster-house.glb').then((gltf) => {
+      const sideHouses: [number, number, number, number][] = [
+        [7288, 2208, 0.35, 0.82],
+        [7372, 2208, -0.35, 0.85],
+        [7292, 2252, 0.12, 0.88],
+        [7368, 2254, -0.15, 0.84],
+      ];
+      for (const [hx, hz, ry, sc] of sideHouses) {
+        const inst = gltf.scene.clone(true);
+        inst.position.set(hx, baseY + 0.18, hz);
+        inst.rotation.y = ry;
+        inst.scale.setScalar(sc);
+        inst.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+          }
+        });
+        this.group.add(inst);
+      }
+    }).catch(() => {});
 
-    // 村口牌坊 (7330, 2174)
+    // 村口双檐飞翘雕花红木石础牌坊 (7330, 2174)
     const gate = new THREE.Group();
     gate.position.set(7330, baseY + 0.15, 2174);
     for (const px of [-5.2, 5.2]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 6.4, 12), brickMat);
-      col.position.set(px, 3.2, 0);
-      gate.add(col);
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.75, 8), stoneMat);
+      ped.position.set(px, 0.38, 0);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 6.4, 14), brickMat);
+      col.position.set(px, 3.4, 0);
+      gate.add(ped, col);
     }
+    const roofCap = new THREE.Mesh(
+      new THREE.BoxGeometry(12.2, 0.42, 1.35),
+      new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.72 })
+    );
+    roofCap.position.set(0, 6.65, 0);
+    const ridgeTop = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.32, 0.36), brickMat);
+    ridgeTop.position.set(0, 6.96, 0);
     const gateTex = makePlaqueTexture('蟳埔民俗村 · 簪花围', '千年蚝壳厝 · 海丝渔女风情');
     const gateBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(9.8, 1.5, 0.28),
+      new THREE.BoxGeometry(9.6, 1.48, 0.28),
       new THREE.MeshStandardMaterial({
         map: gateTex,
         emissiveMap: gateTex,
@@ -455,45 +480,42 @@ export class QuanzhouWorldLandmarksAndFX {
         emissiveIntensity: 0.78,
       })
     );
-    gateBoard.position.set(0, 5.4, 0);
-    gate.add(gateBoard);
+    gateBoard.position.set(0, 5.45, 0);
+    gate.add(roofCap, ridgeTop, gateBoard);
     this.group.add(gate);
 
-    // 南岸伸入泉州湾渔港的观海木栈桥与停泊彩绘闽南渔船 (z: 2325 -> 2415)
+    // 南岸伸入泉州湾渔港的观海木栈桥与护栏立桩 (z: 2325 -> 2415)
     const pier = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.32, 92), woodPierMat);
     pier.position.set(7330, 1.55, 2370);
     this.group.add(pier);
-    for (let pz = 2332; pz <= 2412; pz += 14) {
-      for (const px of [-3.6, 3.6]) {
-        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 3.4, 8), woodPierMat);
-        pile.position.set(7330 + px, 0.1, pz);
+    for (let pz = 2332; pz <= 2412; pz += 12) {
+      for (const px of [-3.9, 3.9]) {
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.20, 4.2, 10), woodPierMat);
+        pile.position.set(7330 + px, 0.5, pz);
         this.group.add(pile);
       }
     }
 
-    // 3 艘随海浪轻轻摇曳的闽南红蓝彩绘渔船
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.6 });
-    const cabinMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-    const boatOffsets: [number, number, number][] = [
-      [7312, 2402, 0.2],
-      [7348, 2398, -0.35],
-      [7368, 2425, 0.55],
-    ];
-    for (let i = 0; i < boatOffsets.length; i++) {
-      const [bx, bz, ry] = boatOffsets[i];
-      const boat = new THREE.Group();
-      boat.position.set(bx, 0.25, bz);
-      boat.rotation.y = ry;
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 9.8), hullMat);
-      hull.position.y = 0.35;
-      const prow = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 2.6), brickMat);
-      prow.position.set(0, 0.55, 5.2);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.6, 3.2), cabinMat);
-      cabin.position.set(0, 1.45, -1.2);
-      boat.add(hull, prow, cabin);
-      this.group.add(boat);
-      this.fishingBoats.push({ group: boat, baseY: 0.25, phase: i * 2.1 });
-    }
+    // 4 艘随海浪轻轻摇曳的 Blender 5.3 闽南彩绘翘头福船木渔船（带弯曲船壳、龙目船眼、竹篷与桅杆渔火）
+    void this.loader.loadAsync('/models/minnan-fishing-boat.glb').then((gltf) => {
+      const boatOffsets: [number, number, number][] = [
+        [7312, 2398, 0.25],
+        [7348, 2394, -0.35],
+        [7368, 2422, 0.65],
+        [7295, 2426, -0.55],
+      ];
+      for (let i = 0; i < boatOffsets.length; i++) {
+        const [bx, bz, ry] = boatOffsets[i];
+        const boat = gltf.scene.clone(true);
+        boat.position.set(bx, 0.24, bz);
+        boat.rotation.y = ry;
+        boat.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+        });
+        this.group.add(boat);
+        this.fishingBoats.push({ group: boat, baseY: 0.24, phase: i * 2.1 });
+      }
+    }).catch(() => {});
   }
 
   /**

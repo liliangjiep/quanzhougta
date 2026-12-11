@@ -12,7 +12,7 @@ import { QuanzhouTerrainAndWater } from './QuanzhouTerrainAndWater';
 import { OsmTileWorld } from './OsmTileWorld';
 import { QuanzhouShowcaseBoulevard } from './QuanzhouShowcaseBoulevard';
 import { QuanzhouWorldLandmarksAndFX } from './QuanzhouWorldLandmarksAndFX';
-import { updateAllFacadeMaterials } from './FacadeInteriorShader';
+import { createFacadeInteriorMaterial, updateAllFacadeMaterials } from './FacadeInteriorShader';
 import { buildQuanzhouRoadSignsGroup, getQuanzhouLocationLabel } from './QuanzhouSignposts';
 import { CORE_QUANZHOU_INTERSECTIONS, TrafficSignalSystem } from './TrafficSignalSystem';
 import { MiniGtaController } from './MiniGtaController';
@@ -394,10 +394,33 @@ export class QuanzhouPreviewScene {
     placeGlb('/models/qingjing-mosque.glb', 343.3, 489.8, 0);
     placeGlb('/models/guanyue-temple.glb', 525, 479, 0);
     placeGlb('/models/tianhou-palace.glb', 30.3, 1224.5, 0);
-    placeGlb('/models/mall-plaza.glb', 1480, 1480, 0);
-    placeGlb('/models/mall-plaza.glb', 5960, 2660, 0.2);
     placeGlb('/models/laojun-rock.glb', 618, -1765, 0, 0.2);
     placeGlb('/models/xunpu-oyster-house.glb', 7330, 2204, 0, 0.16);
+
+    // 浦西万达广场 & 东海泰禾广场双子塔商业综合体（为塔楼注入深钢青蓝 3D 假室内视差玻璃幕墙着色器！）
+    const mallGlassFacade = createFacadeInteriorMaterial({
+      tintHex: 0x245d87,
+      enableGroundShop: false,
+      envMapIntensity: 1.35,
+    });
+    void loader.loadAsync('/models/mall-plaza.glb').then((gltf) => {
+      gltf.scene.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+          if (m.name.includes('GlassFacade_MallTowers')) {
+            m.material = mallGlassFacade.material;
+          }
+        }
+      });
+      const wanda = gltf.scene;
+      wanda.position.set(1480, this.terrainWater.getElevationAt(1480, 1480), 1480);
+      const taihe = gltf.scene.clone(true);
+      taihe.position.set(5960, this.terrainWater.getElevationAt(5960, 2660), 2660);
+      taihe.rotation.y = 0.2;
+      this.realLandmarksGroup.add(wanda, taihe);
+    }).catch(() => {});
 
     // 晋江大桥（固定基准高程 y=0.3m, rotY=0 横跨 z=2310 晋江深水主航道，南北引桥双向无缝通车）
     void loader.loadAsync('/models/bridge.glb').then((gltf) => {
@@ -917,9 +940,18 @@ export class QuanzhouPreviewScene {
     this.gtaController.playerGroup.position.set(x, 0, z);
     const y = this.gtaController.getFloorHeight(x, z);
     this.gtaController.playerGroup.position.set(x, y, z);
+    this.gtaController.setYaw(Math.PI);
     this.osmWorld.updateAround(x, z, 2);
     this.gtaController.setExtraColliders(this.osmWorld.activeColliders);
-    this.setCameraMode('gta');
+    this.cameraMode = 'gta';
+    this.cameraTween = null;
+    this.controls.minDistance = 4;
+    this.controls.maxDistance = 22;
+    // 默认镜头置于角色南侧朝北平视，使玩家点击传送后第一眼直视各地标正门主立面！
+    this.camera.position.set(x, y + 3.4, z + 8.5);
+    this.controls.target.set(x, y + 2.2, z - 6.0);
+    this.controls.update();
+    this.emitHud();
     if (label) {
       this.gameLoop.showToast(`⚡ 已传送至：${label}`, 2.4);
     }

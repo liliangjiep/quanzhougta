@@ -312,20 +312,20 @@ export default function App() {
                   >
                     🏎️东海CBD飙车
                   </button>
-                  <button onClick={() => sceneRef.current?.teleportTo(8, 18, '泉州钟楼')} style={teleBtnStyle}>钟楼</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(-238, -44, '西街面线糊老街')} style={teleBtnStyle}>西街</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(-454, -158, '开元寺东西塔大院')} style={teleBtnStyle}>东西塔</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(343, 460, '涂门街清净寺')} style={teleBtnStyle}>清净寺</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(525, 450, '通淮关岳庙')} style={teleBtnStyle}>关岳庙</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(30, 1185, '天后宫德济门')} style={teleBtnStyle}>天后宫</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1435, '浦西万达广场')} style={teleBtnStyle}>万达广场</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1856, '丰泽江滨音乐喷泉')} style={teleBtnStyle}>音乐喷泉</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(3110, 2310, '晋江大桥主跨')} style={teleBtnStyle}>晋江大桥</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(6088, 2600, '东海摩天轮')} style={teleBtnStyle}>东海摩天轮</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(0, 22, '泉州钟楼')} style={teleBtnStyle}>钟楼</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-236, -30, '西街面线糊老街')} style={teleBtnStyle}>西街</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(-454, -128, '开元寺东西塔大院')} style={teleBtnStyle}>东西塔</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(343.3, 515, '涂门街清净寺正门')} style={teleBtnStyle}>清净寺</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(525, 502, '通淮关岳庙正门')} style={teleBtnStyle}>关岳庙</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(30.3, 1256, '天后宫山门广场')} style={teleBtnStyle}>天后宫</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1516, '浦西万达广场正门')} style={teleBtnStyle}>万达广场</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1895, '丰泽江滨音乐喷泉')} style={teleBtnStyle}>音乐喷泉</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(3110, 2356, '晋江大桥主跨')} style={teleBtnStyle}>晋江大桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(6088, 2688, '东海摩天轮')} style={teleBtnStyle}>东海摩天轮</button>
                   <button onClick={() => sceneRef.current?.teleportTo(6260, 2592.4, '泉州湾跨海大桥')} style={teleBtnStyle}>跨海大桥</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(7330, 2182, '蟳埔民俗村·蚝壳厝')} style={teleBtnStyle}>蟳埔蚝壳厝</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(7330, 2226, '蟳埔民俗村·蚝壳厝')} style={teleBtnStyle}>蟳埔蚝壳厝</button>
                   <button onClick={() => sceneRef.current?.teleportTo(618, -1744, '清源山·宋代老君岩')} style={teleBtnStyle}>清源山老君岩</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(8814, -4182, '北宋洛阳古桥')} style={teleBtnStyle}>洛阳桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(8814, -4226, '北宋洛阳古桥桥面')} style={teleBtnStyle}>洛阳桥</button>
                 </div>
 
                 {/* 航拍机位 */}
@@ -932,7 +932,7 @@ export default function App() {
                       </div>
                       <button
                         onClick={() => {
-                          sceneRef.current?.teleportTo(lm.x, lm.z - 25);
+                          sceneRef.current?.teleportTo(lm.x, lm.z + 28, lm.name);
                           setOpenPanel('none');
                         }}
                         style={teleBtnStyle}

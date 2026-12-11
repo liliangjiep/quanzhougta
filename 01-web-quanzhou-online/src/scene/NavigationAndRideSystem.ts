@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export interface RideOffer {
   id: string;
@@ -101,7 +102,7 @@ export class NavigationAndRideVisuals {
   private groundRing: THREE.Mesh;
   private ringMat: THREE.MeshBasicMaterial;
   private waitingPassenger = new THREE.Group();
-  private passengerRightArm: THREE.Mesh;
+  private passengerRightArm: THREE.Object3D;
 
   private gpsArrowGroup = new THREE.Group();
   private gpsArrowMat: THREE.MeshStandardMaterial;
@@ -161,6 +162,26 @@ export class NavigationAndRideVisuals {
     this.passengerRightArm.rotation.z = -0.45;
     this.waitingPassenger.add(head, coat, legs, this.passengerRightArm);
     this.waitingPassenger.position.set(1.6, 0, 0);
+
+    // 异步升级为 Blender 5.3 圆润 3D 潮流市民乘客精模（绑定右肩挥手叫车关节）
+    void new GLTFLoader().loadAsync('/models/stylized-citizen.glb').then((gltf) => {
+      const model = gltf.scene;
+      const jacketMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.6 });
+      model.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          if (m.name.includes('Char_Torso')) m.material = jacketMat;
+        }
+        if (c.name === 'Char_ArmR') {
+          this.passengerRightArm = c;
+        }
+      });
+      while (this.waitingPassenger.children.length > 0) {
+        this.waitingPassenger.remove(this.waitingPassenger.children[0]);
+      }
+      this.waitingPassenger.add(model);
+    }).catch(() => {});
 
     this.beaconGroup.add(this.beaconCylinder, this.groundRing, this.waitingPassenger);
     this.beaconGroup.visible = false;
@@ -225,7 +246,8 @@ export class NavigationAndRideVisuals {
     // 仅在待接乘客阶段显示路边挥手乘客
     this.waitingPassenger.visible = target.kind === 'pickup';
     if (target.kind === 'pickup') {
-      this.passengerRightArm.rotation.z = -2.35 + Math.sin(elapsed * 7.5) * 0.35;
+      this.passengerRightArm.rotation.x = -2.45;
+      this.passengerRightArm.rotation.z = -0.35 + Math.sin(elapsed * 7.5) * 0.35;
       this.waitingPassenger.lookAt(playerPos.x, target.groundY, playerPos.z);
     }
 

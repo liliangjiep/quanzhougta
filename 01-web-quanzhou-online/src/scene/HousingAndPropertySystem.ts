@@ -74,30 +74,44 @@ export class HousingAndPropertyVisuals {
     g.position.set(-196, baseY, -54);
 
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 });
-    const brickMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.68 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.65 });
-    const lanternMat = new THREE.MeshStandardMaterial({
-      color: 0xff2e2e,
-      emissive: 0xff2424,
-      emissiveIntensity: 2.2,
-    });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.6 });
+    const porcelainMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.18, metalness: 0.1 });
 
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(12, 0.28, 10), stoneMat);
-    floor.position.y = 0.14;
-    // 红砖矮院墙与八角石茶桌
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 2.2, 0.4), brickMat);
-    backWall.position.set(0, 1.1, -4.8);
-    const table = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.85, 0.78, 8), woodMat);
-    table.position.set(0, 0.65, -1.2);
-    for (const sx of [-1.45, 1.45]) {
-      const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.46, 8), stoneMat);
-      stool.position.set(sx, 0.48, -1.2);
-      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), lanternMat);
-      lantern.position.set(sx * 2.8, 2.35, -4.5);
-      g.add(stool, lantern);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(15, 0.26, 13), stoneMat);
+    floor.position.y = 0.13;
+    floor.receiveShadow = true;
+
+    // 挂载精雕闽南红砖燕尾脊古厝主宅与工夫茶亭
+    void new GLTFLoader().loadAsync('/models/xunpu-oyster-house.glb').then((gltf) => {
+      const house = gltf.scene;
+      house.scale.setScalar(0.45);
+      house.position.set(0, 0.22, -3.2);
+      house.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      g.add(house);
+    }).catch(() => {});
+
+    // 庭院青石圆茶几 + 德化白瓷工夫茶壶与四盏品茗杯 + 四张石鼓凳
+    const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.12, 20), woodMat);
+    tableTop.position.set(0, 0.78, 1.2);
+    const tablePed = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.48, 0.65, 14), stoneMat);
+    tablePed.position.set(0, 0.42, 1.2);
+    const teapot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), porcelainMat);
+    teapot.position.set(0, 0.94, 1.2);
+    g.add(floor, tableTop, tablePed, teapot);
+
+    for (const [sx, sz] of [[-1.45, 1.2], [1.45, 1.2], [0, 2.55], [0, -0.15]]) {
+      const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.46, 16), stoneMat);
+      stool.position.set(sx, 0.36, sz);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.07, 10), porcelainMat);
+      cup.position.set(sx * 0.35, 0.88, 1.2 + (sz - 1.2) * 0.35);
+      g.add(stool, cup);
     }
 
-    g.add(floor, backWall, table);
     this.group.add(g);
   }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export interface StreetSiteSpot {
   id: string;
@@ -145,8 +146,9 @@ function makeStoreSignTexture(
  */
 export class StreetStoresAndPerformers {
   public readonly group = new THREE.Group();
-  private performerArms: THREE.Mesh[] = [];
+  private performerBows: THREE.Object3D[] = [];
   private noteRings: THREE.Mesh[] = [];
+  private loader = new GLTFLoader();
 
   constructor(getElevation: (x: number, z: number) => number) {
     this.group.name = 'QuanzhouStreetStoresAndPerformers';
@@ -168,34 +170,19 @@ export class StreetStoresAndPerformers {
     g.position.set(spot.x, baseY, spot.z);
     g.rotation.y = spot.rotY;
 
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.2 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe0f2fe,
-      roughness: 0.08,
-      transparent: true,
-      opacity: 0.45,
-    });
-    const fridgeGlow = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: 0xbae6fd,
-      emissiveIntensity: 1.8,
-    });
+    // 挂载 Blender 5.3 现代圆角铝板落地玻璃 24H 便利店精模（含多层发光冷柜、收银岛台与店外遮阳伞咖啡圆桌）
+    void this.loader.loadAsync('/models/modern-convenience-kiosk.glb').then((gltf) => {
+      const kiosk = gltf.scene;
+      kiosk.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      g.add(kiosk);
+    }).catch(() => {});
 
-    // 便利店精致独立玻璃亭体 (宽 7.4m x 深 4.2m x 高 3.8m)
-    const shell = new THREE.Mesh(new THREE.BoxGeometry(7.4, 3.6, 4.0), frameMat);
-    shell.position.set(0, 1.8, -1.2);
-    shell.castShadow = true;
-
-    // 正面落地通透玻璃橱窗与内部发光饮料冷柜
-    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(6.6, 2.6, 0.12), glassMat);
-    frontGlass.position.set(0, 1.35, 0.84);
-    const fridge = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.2, 0.6), fridgeGlow);
-    fridge.position.set(0, 1.25, -0.4);
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.4, 0.18), darkMat);
-    doorFrame.position.set(0, 1.2, 0.85);
-
-    // 标志性发光红白门头灯箱
+    // 标志性发光红白门头中文灯箱
     const signTex = makeStoreSignTexture('美宜佳 MEIYIJIA', '便利店', 'meiyijia');
     const signMat = new THREE.MeshStandardMaterial({
       map: signTex,
@@ -204,10 +191,10 @@ export class StreetStoresAndPerformers {
       emissiveIntensity: 0.95,
       roughness: 0.25,
     });
-    const signBox = new THREE.Mesh(new THREE.BoxGeometry(7.6, 1.05, 0.42), signMat);
-    signBox.position.set(0, 3.35, 0.92);
+    const signBox = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.92, 0.28), signMat);
+    signBox.position.set(0, 3.65, 2.32);
 
-    g.add(shell, frontGlass, fridge, doorFrame, signBox);
+    g.add(signBox);
     this.group.add(g);
   }
 
@@ -216,24 +203,17 @@ export class StreetStoresAndPerformers {
     g.position.set(spot.x, baseY, spot.z);
     g.rotation.y = spot.rotY;
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.72 });
-    const warmCounter = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.35,
-    });
-    const lanternMat = new THREE.MeshStandardMaterial({
-      color: 0xef4444,
-      emissive: 0xff2e2e,
-      emissiveIntensity: 2.2,
-    });
-
-    const stall = new THREE.Mesh(new THREE.BoxGeometry(6.2, 3.4, 3.2), woodMat);
-    stall.position.set(0, 1.7, -0.8);
-    stall.castShadow = true;
-
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(5.0, 1.1, 0.8), warmCounter);
-    counter.position.set(0, 0.65, 0.65);
+    // 挂载 Blender 5.3 闽南飞檐弧面青瓦木构古早味茶铺精模（含雕花挂落、不锈钢双锅、玻璃橱窗与八仙桌圆鼓凳）
+    void this.loader.loadAsync('/models/minnan-street-stall.glb').then((gltf) => {
+      const stall = gltf.scene;
+      stall.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+      g.add(stall);
+    }).catch(() => {});
 
     const signTex = makeStoreSignTexture(
       spot.id.includes('bingzheng') ? '秉正堂 · 四果汤' : '刺桐工夫茶铺',
@@ -241,25 +221,17 @@ export class StreetStoresAndPerformers {
       'teashop'
     );
     const signBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(5.8, 1.0, 0.28),
+      new THREE.BoxGeometry(4.1, 0.85, 0.18),
       new THREE.MeshStandardMaterial({
         map: signTex,
         emissiveMap: signTex,
         emissive: new THREE.Color(0xffe4b5),
-        emissiveIntensity: 0.75,
+        emissiveIntensity: 0.82,
       })
     );
-    signBoard.position.set(0, 3.15, 0.88);
+    signBoard.position.set(0, 2.86, 1.16);
 
-    // 左右两盏闽南红灯笼
-    for (const lx of [-2.5, 2.5]) {
-      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), lanternMat);
-      lantern.scale.set(1, 1.22, 1);
-      lantern.position.set(lx, 2.48, 1.05);
-      g.add(lantern);
-    }
-
-    g.add(stall, counter, signBoard);
+    g.add(signBoard);
     this.group.add(g);
   }
 
@@ -268,57 +240,74 @@ export class StreetStoresAndPerformers {
     g.position.set(spot.x, baseY, spot.z);
     g.rotation.y = spot.rotY;
 
-    // 街头演出红毯 + 暖光落地灯串立架 + 坐姿拉琴艺人 + 地面呼吸音符光圈
+    // 街头演出波斯红毯 + 实木圆鼓凳 + Blender 5.3 圆润 3D 南音艺人坐姿拉二胡精模
     const rug = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.1, 2.1, 0.04, 24),
-      new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.85 })
+      new THREE.CylinderGeometry(2.1, 2.1, 0.04, 28),
+      new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.82 })
     );
     rug.position.y = 0.02;
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 });
-    const stool = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 0.55), woodMat);
-    stool.position.y = 0.24;
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c2d16, roughness: 0.65 });
+    const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.46, 16), woodMat);
+    stool.position.set(0, 0.23, -0.08);
 
-    const torso = new THREE.Mesh(
-      new THREE.BoxGeometry(0.54, 0.68, 0.32),
-      new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 })
-    );
-    torso.position.set(0, 0.82, 0);
-    const head = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.46, 0.46),
-      new THREE.MeshStandardMaterial({ color: 0xf7cfa8 })
-    );
-    head.position.set(0, 1.42, 0);
+    // 精雕二胡（六角共鸣琴筒 + 琴杆 + 双琴轴 + 琴弓）
+    const erhuGroup = new THREE.Group();
+    erhuGroup.position.set(-0.14, 0.72, 0.24);
+    const soundBox = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.16, 6), woodMat);
+    soundBox.rotation.x = Math.PI / 2;
+    const erhuNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.96, 10), woodMat);
+    erhuNeck.position.y = 0.48;
+    erhuGroup.add(soundBox, erhuNeck);
 
-    // 二胡/南音琴杆与往复拉弓手臂
-    const erhuNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 1.15, 8), woodMat);
-    erhuNeck.position.set(-0.18, 1.15, 0.28);
-    const bowArmGeo = new THREE.BoxGeometry(0.65, 0.14, 0.14);
-    const bowArm = new THREE.Mesh(
-      bowArmGeo,
-      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 })
+    const bow = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.008, 0.76, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 })
     );
-    bowArm.position.set(0.15, 0.96, 0.30);
-    this.performerArms.push(bowArm);
+    bow.rotation.z = Math.PI / 2;
+    bow.position.set(0.08, 0.86, 0.30);
+    this.performerBows.push(bow);
 
-    // 暖黄灯笼立杆
-    const lampPole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.05, 2.45, 8),
-      new THREE.MeshStandardMaterial({ color: 0x334155 })
-    );
-    lampPole.position.set(-1.15, 1.22, -0.35);
+    void this.loader.loadAsync('/models/stylized-citizen.glb').then((gltf) => {
+      const artist = gltf.scene;
+      artist.position.set(0, -0.30, 0); // 屈膝坐于圆鼓凳高度
+      const robeMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.65 });
+      artist.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = true;
+          if (m.name.includes('Char_Torso')) m.material = robeMat;
+        }
+        if (c.name === 'Char_LegL' || c.name === 'Char_LegR') {
+          c.rotation.x = -1.25; // 坐姿屈腿
+        }
+        if (c.name === 'Char_ArmL') {
+          c.rotation.x = -0.95; // 左手扶琴杆按弦
+        }
+        if (c.name === 'Char_ArmR') {
+          c.rotation.x = -0.85; // 右手执弓
+        }
+      });
+      g.add(artist);
+    }).catch(() => {});
+
+    // 复古弯钩暖黄宫灯立架
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 });
+    const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.048, 2.45, 12), poleMat);
+    lampPole.position.set(-1.18, 1.22, -0.35);
     const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 12, 10),
+      new THREE.SphereGeometry(0.22, 16, 12),
       new THREE.MeshStandardMaterial({
-        color: 0xfef08a,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 2.6,
+        color: 0xffedd5,
+        emissive: 0xf97316,
+        emissiveIntensity: 2.5,
       })
     );
-    bulb.position.set(-1.15, 2.42, -0.35);
+    bulb.scale.set(1, 1.22, 1);
+    bulb.position.set(-1.18, 2.38, -0.35);
 
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(2.15, 2.42, 28),
+      new THREE.RingGeometry(2.15, 2.42, 32),
       new THREE.MeshBasicMaterial({
         color: 0xfbbf24,
         transparent: true,
@@ -330,14 +319,14 @@ export class StreetStoresAndPerformers {
     ring.position.y = 0.05;
     this.noteRings.push(ring);
 
-    g.add(rug, stool, torso, head, erhuNeck, bowArm, lampPole, bulb, ring);
+    g.add(rug, stool, erhuGroup, bow, lampPole, bulb, ring);
     this.group.add(g);
   }
 
   public update(elapsed: number) {
-    for (let i = 0; i < this.performerArms.length; i++) {
+    for (let i = 0; i < this.performerBows.length; i++) {
       // 模拟艺人悠扬往复拉二胡琴弓动作
-      this.performerArms[i].position.x = 0.12 + Math.sin(elapsed * 3.8 + i) * 0.18;
+      this.performerBows[i].position.x = 0.08 + Math.sin(elapsed * 3.8 + i) * 0.16;
     }
     for (let i = 0; i < this.noteRings.length; i++) {
       const s = 0.94 + Math.sin(elapsed * 2.8 + i) * 0.08;
