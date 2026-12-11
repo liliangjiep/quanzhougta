@@ -12,6 +12,7 @@ import { QuanzhouTerrainAndWater } from './QuanzhouTerrainAndWater';
 import { OsmTileWorld } from './OsmTileWorld';
 import { QuanzhouShowcaseBoulevard } from './QuanzhouShowcaseBoulevard';
 import { QuanzhouWorldLandmarksAndFX } from './QuanzhouWorldLandmarksAndFX';
+import { QuanzhouLandmarkStreetscapes } from './QuanzhouLandmarkStreetscapes';
 import { createFacadeInteriorMaterial, updateAllFacadeMaterials } from './FacadeInteriorShader';
 import { buildQuanzhouRoadSignsGroup, getQuanzhouLocationLabel } from './QuanzhouSignposts';
 import { CORE_QUANZHOU_INTERSECTIONS, TrafficSignalSystem } from './TrafficSignalSystem';
@@ -84,6 +85,7 @@ export class QuanzhouPreviewScene {
   private osmWorld: OsmTileWorld;
   private boulevard: QuanzhouShowcaseBoulevard | null = null;
   private worldFX: QuanzhouWorldLandmarksAndFX | null = null;
+  private streetscapes: QuanzhouLandmarkStreetscapes | null = null;
   private trafficSignals: TrafficSignalSystem | null = null;
   private streetSites: StreetStoresAndPerformers | null = null;
   private timeTrial: CoastalTimeTrialSystem | null = null;
@@ -113,6 +115,7 @@ export class QuanzhouPreviewScene {
   } | null = null;
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
+  private sunOffset = new THREE.Vector3(80, 140, 60);
   private groundMesh!: THREE.Mesh;
   private hudSyncTimer = 0;
   private nearbyPrompt: string | null = null;
@@ -183,35 +186,43 @@ export class QuanzhouPreviewScene {
       (x, z) => this.terrainWater.isWaterAt(x, z),
       (x, z) => this.terrainWater.isWaterOrParkAt(x, z)
     );
-    this.osmWorld.setExclusionZones([
-      { x: 0, z: 0, r: 24 },
-      { x: -236, z: -40, r: 11 },
-      { x: -196, z: -54, r: 11 },
-      { x: -363.5, z: -200.4, r: 28 },
-      { x: -545.2, z: -200.4, r: 28 },
-      { x: -454, z: -210, r: 124 },
-      { x: 343.3, z: 489.8, r: 32 },
-      { x: 525, z: 479, r: 30 },
-      { x: 30.3, z: 1224.5, r: 38 },
-      { x: 1480, z: 1480, r: 62 },
-      { x: 1480, z: 1875, r: 38 },
-      { x: 3110, z: 2320, r: 145 },
-      { x: 5270, z: 2590, r: 145 },
-      { x: 5390, z: 2590, r: 145 },
-      { x: 5510, z: 2590, r: 145 },
-      { x: 5630, z: 2590, r: 145 },
-      { x: 5750, z: 2590, r: 145 },
-      { x: 5870, z: 2590, r: 145 },
-      { x: 5990, z: 2590, r: 145 },
-      { x: 6100, z: 2590, r: 145 },
-      { x: 5960, z: 2660, r: 48 },
-      { x: 6088, z: 2649.4, r: 58 },
-      { x: 6315, z: 2590, r: 175 },
-      { x: 7330, z: 2225, r: 105 },
-      { x: 618, z: -1765, r: 58 },
-      { x: 8814, z: -4275, r: 95 },
-      ...CORE_QUANZHOU_INTERSECTIONS.map((it) => ({ x: it.x, z: it.z, r: 17 })),
-    ]);
+    this.osmWorld.setExclusionZones(
+      [
+        { x: 0, z: 0, r: 42 },
+        { x: -454, z: -210, r: 132 },
+        { x: 1480, z: 1875, r: 46 },
+        { x: 3110, z: 2320, r: 150 },
+        { x: 5270, z: 2590, r: 145 },
+        { x: 5390, z: 2590, r: 145 },
+        { x: 5510, z: 2590, r: 145 },
+        { x: 5630, z: 2590, r: 145 },
+        { x: 5750, z: 2590, r: 145 },
+        { x: 5870, z: 2590, r: 145 },
+        { x: 5990, z: 2590, r: 145 },
+        { x: 6100, z: 2590, r: 145 },
+        { x: 5960, z: 2660, r: 58 },
+        { x: 6088, z: 2649.4, r: 62 },
+        { x: 6315, z: 2590, r: 175 },
+        { x: 7330, z: 2225, r: 120 },
+        { x: 618, z: -1765, r: 65 },
+        { x: 8814, z: -4275, r: 135 },
+        ...CORE_QUANZHOU_INTERSECTIONS.map((it) => ({ x: it.x, z: it.z, r: 18 })),
+      ],
+      [
+        // 1. 钟楼十字街口（东街 + 中山南北路精雕骑楼区）
+        { minX: -28, maxX: 168, minZ: -26, maxZ: 26 },
+        { minX: -26, maxX: 26, minZ: -148, maxZ: 166 },
+        // 2. 西街 520m 千年骑楼步行长街走廊 + 开元寺东西塔大院与北后院净空
+        { minX: -355, maxX: -12, minZ: -142, maxZ: 22 },
+        { minX: -588, maxX: -328, minZ: -358, maxZ: -75 },
+        // 3. 涂门街（千年清净寺 + 通淮关岳庙）435m 完整历史长街（彻底清除古寺后方贴脸白方块楼！）
+        { minX: 215, maxX: 652, minZ: 398, maxZ: 576 },
+        // 4. 天后宫 · 德济门宋元遗址大广场
+        { minX: -78, maxX: 138, minZ: 1128, maxZ: 1335 },
+        // 5. 浦西万达商业综合体与宝洲街现代前广场
+        { minX: 1386, maxX: 1574, minZ: 1435, maxZ: 1575 },
+      ]
+    );
     this.scene.add(this.osmWorld.group, this.realLandmarksGroup);
 
     this.gameLoop = new GameLoopManager(() => this.emitHud());
@@ -244,6 +255,9 @@ export class QuanzhouPreviewScene {
       this.worldFX = new QuanzhouWorldLandmarksAndFX(this.textures, (x, z) =>
         this.terrainWater.getElevationAt(x, z)
       );
+      this.streetscapes = new QuanzhouLandmarkStreetscapes(this.textures, (x, z) =>
+        this.terrainWater.getElevationAt(x, z)
+      );
       this.trafficSignals = new TrafficSignalSystem((x, z) =>
         this.terrainWater.getElevationAt(x, z)
       );
@@ -260,12 +274,16 @@ export class QuanzhouPreviewScene {
       this.scene.add(
         this.boulevard.group,
         this.worldFX.group,
+        this.streetscapes.group,
         this.trafficSignals.group,
         this.streetSites.group,
         this.timeTrial.group,
         this.housingVisuals.group
       );
-      this.gtaController.setColliders(this.boulevard.colliders);
+      this.gtaController.setColliders([
+        ...this.boulevard.colliders,
+        ...this.streetscapes.colliders,
+      ]);
 
       this.setTimeOfDay(this.timeOfDay);
       this.mountRealLandmarks();
@@ -297,12 +315,15 @@ export class QuanzhouPreviewScene {
     this.sunLight.position.set(80, 140, 60);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    const d = 160;
+    const d = 175;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.scene.add(this.sunLight);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 520;
+    this.sunLight.shadow.bias = -0.00045;
+    this.scene.add(this.sunLight, this.sunLight.target);
 
     this.textures.grassLawnMap.repeat.set(320, 260);
     this.groundMesh = new THREE.Mesh(
@@ -509,28 +530,30 @@ export class QuanzhouPreviewScene {
     if (time === 'day') {
       this.physicalSky.visible = true;
       this.skyDome.visible = false;
-      this.updatePhysicalSkyAndEnv(42, 145, 4.5, 1.6);
-      this.renderer.toneMappingExposure = 0.98;
-      this.scene.fog = new THREE.FogExp2(0xcbdceb, 0.00026);
-      this.hemiLight.intensity = 1.05;
-      this.hemiLight.color.setHex(0xe0f2fe);
-      this.sunLight.intensity = 2.3;
-      this.sunLight.color.setHex(0xfff7ed);
-      this.sunLight.position.set(140, 180, 90);
-      groundMat.color.setHex(0x74a36e);
-      this.bloomPass.strength = 0.1;
+      this.updatePhysicalSkyAndEnv(40, 142, 4.8, 1.7);
+      // 压制白天过曝死白：降低直射+半球光与环境光叠加峰值，让古建红砖、蚝壳墙、花岗岩与阴影层次清晰锐利！
+      this.scene.environmentIntensity = 0.68;
+      this.renderer.toneMappingExposure = 0.80;
+      this.scene.fog = new THREE.FogExp2(0xb8cde0, 0.00028);
+      this.hemiLight.intensity = 0.58;
+      this.hemiLight.color.setHex(0xdbeafe);
+      this.sunLight.intensity = 1.48;
+      this.sunLight.color.setHex(0xfff4e0);
+      this.sunOffset.set(125, 175, 95);
+      groundMat.color.setHex(0x5f8d5a);
+      this.bloomPass.strength = 0.08;
     } else if (time === 'sunset') {
       this.physicalSky.visible = true;
       this.skyDome.visible = false;
       // 太阳移至侧后偏左低仰角 (elevation 3.2°, azimuth 8°)，使面向 +X (azimuth 90°) 的镜头呈现柔和暖金杏色晚霞而非刺眼泛白太阳核！
       this.updatePhysicalSkyAndEnv(3.2, 8, 9.2, 2.75);
-      this.renderer.toneMappingExposure = 0.88;
+      this.renderer.toneMappingExposure = 0.86;
       this.scene.fog = new THREE.FogExp2(0xd6a98a, 0.00036);
-      this.hemiLight.intensity = 0.88;
+      this.hemiLight.intensity = 0.82;
       this.hemiLight.color.setHex(0xfed7aa);
-      this.sunLight.intensity = 1.9;
+      this.sunLight.intensity = 1.85;
       this.sunLight.color.setHex(0xf97316);
-      this.sunLight.position.set(45, 42, 165);
+      this.sunOffset.set(55, 58, 165);
       groundMat.color.setHex(0x47553b);
       this.bloomPass.strength = 0.13;
     } else {
@@ -545,7 +568,7 @@ export class QuanzhouPreviewScene {
       this.hemiLight.color.setHex(0x4f6db8);
       this.sunLight.intensity = 0.65;
       this.sunLight.color.setHex(0x9ec5ff);
-      this.sunLight.position.set(80, 140, 60);
+      this.sunOffset.set(80, 140, 60);
       groundMat.color.setHex(0x162235);
       this.bloomPass.strength = 0.48;
     }
@@ -932,24 +955,25 @@ export class QuanzhouPreviewScene {
     this.emitHud();
   }
 
-  teleportTo(x: number, z: number, label?: string) {
+  teleportTo(x: number, z: number, label?: string, lookYaw = Math.PI) {
     if (this.gtaController.isDrivingWarship) {
       this.gtaController.summonVehicle('walk');
     }
-    // 复位角色当前 Y 至陆地层，防止从 86m 高空豪宅传送时误留在高空判定
+    // 传送到古城步行老街或地标门前广场时若非驾车展示段，保持清爽步行或保留当前陆地载具但归零车速
     this.gtaController.playerGroup.position.set(x, 0, z);
     const y = this.gtaController.getFloorHeight(x, z);
     this.gtaController.playerGroup.position.set(x, y, z);
-    this.gtaController.setYaw(Math.PI);
+    this.gtaController.setYaw(lookYaw);
     this.osmWorld.updateAround(x, z, 2);
     this.gtaController.setExtraColliders(this.osmWorld.activeColliders);
     this.cameraMode = 'gta';
     this.cameraTween = null;
     this.controls.minDistance = 4;
-    this.controls.maxDistance = 22;
-    // 默认镜头置于角色南侧朝北平视，使玩家点击传送后第一眼直视各地标正门主立面！
-    this.camera.position.set(x, y + 3.4, z + 8.5);
-    this.controls.target.set(x, y + 2.2, z - 6.0);
+    this.controls.maxDistance = 24;
+    const fx = Math.sin(lookYaw);
+    const fz = Math.cos(lookYaw);
+    this.camera.position.set(x - fx * 8.2, y + 3.1, z - fz * 8.2);
+    this.controls.target.set(x + fx * 6.5, y + 2.3, z + fz * 6.5);
     this.controls.update();
     this.emitHud();
     if (label) {
@@ -1275,6 +1299,16 @@ export class QuanzhouPreviewScene {
     const streamFocus = this.cameraMode === 'aerial' ? this.controls.target : p;
     this.skyDome.position.set(streamFocus.x, 0, streamFocus.z);
     this.physicalSky.position.set(streamFocus.x, 0, streamFocus.z);
+    // 让 2048x2048 实时阴影方向光始终跟随当前玩家街区（4m 步进防阴影边缘闪烁），确保全城 14x10km 任何地标都有立体阴影！
+    const snapSunX = Math.round(streamFocus.x / 4) * 4;
+    const snapSunZ = Math.round(streamFocus.z / 4) * 4;
+    this.sunLight.target.position.set(snapSunX, streamFocus.y, snapSunZ);
+    this.sunLight.position.set(
+      snapSunX + this.sunOffset.x,
+      streamFocus.y + this.sunOffset.y,
+      snapSunZ + this.sunOffset.z
+    );
+    this.sunLight.target.updateMatrixWorld();
     this.osmWorld.updateAround(streamFocus.x, streamFocus.z, 2);
     this.gtaController.setExtraColliders(this.osmWorld.activeColliders);
     this.terrainWater.update(dt);
@@ -1317,6 +1351,7 @@ export class QuanzhouPreviewScene {
     this.controls.dispose();
     this.boulevard?.dispose();
     this.worldFX?.dispose();
+    this.streetscapes?.dispose();
     this.trafficSignals?.dispose();
     this.streetSites?.dispose();
     this.timeTrial?.dispose();

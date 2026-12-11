@@ -83,8 +83,8 @@ export class QuanzhouWorldLandmarksAndFX {
     this.group.name = 'QuanzhouWorldLandmarksAndFX';
 
     this.buildKaiyuanTempleCompound(textures);
-    this.buildMianxianhuStall(-236, -40, 0, 'stall_west_street', '西街古早味·老泉州面线糊排档');
-    this.buildMianxianhuStall(7314, 2192, 0.25, 'stall_xunpu_harbor', '蟳埔渔港·鲜蚝海鲜面线糊夜市摊');
+    this.buildMianxianhuStall(-416, -125, 0, 'stall_west_street', '西街古早味·老泉州面线糊排档');
+    this.buildMianxianhuStall(7306, 2224, 0.35, 'stall_xunpu_harbor', '蟳埔渔港·鲜蚝海鲜面线糊夜市摊');
     this.buildJinjiangBridgeSouthRamp();
     this.buildLuoyangBridgePlazas(textures);
     this.buildXunpuHarborVillageAndRoad(textures);
@@ -99,9 +99,9 @@ export class QuanzhouWorldLandmarksAndFX {
   private mountScenicXiaobaiAndRiverBoats() {
     void this.loader.loadAsync('/models/quanzhou-xiaobai.glb').then((gltf) => {
       const spots: [number, number, number][] = [
-        [20, -10, -Math.PI / 2], // 钟楼东街口候客小白
-        [-214, -46, Math.PI / 2], // 西街步行街口候客小白
-        [7346, 2178, -0.25], // 蟳埔民俗村牌坊口观光小白
+        [26, -5.2, -Math.PI / 2], // 钟楼东街口候客小白
+        [-388, -121.5, -Math.PI / 2], // 西街紫云屏广场候客小白
+        [7348, 2170, -0.25], // 蟳埔民俗村牌坊口观光小白
       ];
       for (const [x, z, ry] of spots) {
         const xb = gltf.scene.clone(true);
@@ -323,7 +323,7 @@ export class QuanzhouWorldLandmarksAndFX {
   }
 
   /**
-   * 4. 北宋洛阳古桥（万安桥）南北桥头条石踏道斜坡 + 蔡襄祠石牌坊与镇风宋塔
+   * 4. 北宋洛阳古桥（万安桥）南北桥头条石踏道斜坡 + 蔡襄祠石牌坊与洛阳古街红砖骑楼
    */
   private buildLuoyangBridgePlazas(textures: ArchitecturalTextures) {
     // luoyang-bridge.glb 挂载于 (8814, 0.0, -4275), rotY = 0 -> 桥面 z ∈ [-4335, -4215], 顶高 y = 3.65m
@@ -334,45 +334,63 @@ export class QuanzhouWorldLandmarksAndFX {
     });
     const redWoodMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.7 });
 
-    // 南北两端石阶斜坡 (长 20m，从岸高 1.5m 平缓升至桥面 3.65m)
-    const slopeLen = Math.hypot(20, 2.15);
-    const pitch = Math.atan2(2.15, 20);
+    // 南北两端精确顶点对齐引桥斜坡（绕 +X 旋转 +pitch 使 +Z 端向下、-Z 端向上，南端 dir=+1 用 +pitch，北端 dir=-1 用 -pitch！）
+    const slopeLen = Math.hypot(20, 2.13);
+    const pitch = Math.atan2(2.13, 20);
     for (const dir of [-1, 1]) {
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.65, slopeLen), stoneMat);
-      ramp.position.set(8814, 2.45, -4275 + dir * 70);
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.60, slopeLen), stoneMat);
+      ramp.position.set(8814, 2.28, -4275 + dir * 70);
       ramp.rotation.x = dir * pitch;
       this.group.add(ramp);
     }
 
-    // 南桥头古街石板广场 + 蔡襄纪念牌坊 + 连接西侧洛阳大道的石板古街
-    const southPlaza = new THREE.Mesh(new THREE.BoxGeometry(46, 0.25, 42), stoneMat);
-    southPlaza.position.set(8814, 1.52, -4175);
+    // 南桥头古街石板广场 + 蔡襄纪念牌坊 + 洛阳桥头宋风红砖骑楼古铺
+    const southPlaza = new THREE.Mesh(new THREE.BoxGeometry(72, 0.25, 56), stoneMat);
+    southPlaza.position.set(8814, 1.52, -4168);
     southPlaza.receiveShadow = true;
-    const linkStreet = new THREE.Mesh(new THREE.BoxGeometry(360, 0.22, 11), stoneMat);
-    linkStreet.position.set(8645, 1.52, -4175);
-    this.group.add(southPlaza, linkStreet);
+    const northPlaza = new THREE.Mesh(new THREE.BoxGeometry(56, 0.25, 42), stoneMat);
+    northPlaza.position.set(8814, 1.52, -4382);
+    const linkStreet = new THREE.Mesh(new THREE.BoxGeometry(360, 0.22, 12), stoneMat);
+    linkStreet.position.set(8645, 1.52, -4172);
+    this.group.add(southPlaza, northPlaza, linkStreet);
 
-    // 宋代四柱三间石牌坊
+    void this.loader.loadAsync('/models/west-qilou.glb').then((gltf) => {
+      const spots: [number, number, number][] = [
+        [8792, -4166, Math.PI / 2],
+        [8792, -4182, Math.PI / 2],
+        [8836, -4166, -Math.PI / 2],
+        [8836, -4182, -Math.PI / 2],
+      ];
+      for (const [qx, qz, ry] of spots) {
+        const ql = gltf.scene.clone(true);
+        ql.position.set(qx, 1.62, qz);
+        ql.rotation.y = ry;
+        ql.scale.setScalar(0.92);
+        this.group.add(ql);
+      }
+    }).catch(() => {});
+
+    // 宋代四柱三间石牌坊（立于南岸引桥南口 -4192，净宽穿过引桥道）
     const arch = new THREE.Group();
-    arch.position.set(8814, 1.6, -4194);
-    for (const px of [-4.6, -1.9, 1.9, 4.6]) {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 5.8, 0.48), stoneMat);
-      col.position.set(px, 2.9, 0);
+    arch.position.set(8814, 1.6, -4190);
+    for (const px of [-5.2, 5.2]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, 6.2, 0.55), stoneMat);
+      col.position.set(px, 3.1, 0);
       arch.add(col);
     }
-    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.75, 0.85), redWoodMat);
-    topBeam.position.set(0, 5.9, 0);
+    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.75, 0.85), redWoodMat);
+    topBeam.position.set(0, 6.2, 0);
     const plaqueTex = makePlaqueTexture('万安桥 · 洛阳古桥', '北宋皇祐五年 · 中国四大古桥');
     const plaque = new THREE.Mesh(
-      new THREE.BoxGeometry(4.4, 1.15, 0.22),
+      new THREE.BoxGeometry(5.2, 1.25, 0.22),
       new THREE.MeshStandardMaterial({
         map: plaqueTex,
         emissiveMap: plaqueTex,
         emissive: new THREE.Color(0xffe4b5),
-        emissiveIntensity: 0.65,
+        emissiveIntensity: 0.55,
       })
     );
-    plaque.position.set(0, 5.1, 0);
+    plaque.position.set(0, 5.35, 0);
     arch.add(topBeam, plaque);
     this.group.add(arch);
   }
@@ -453,9 +471,9 @@ export class QuanzhouWorldLandmarksAndFX {
       }
     }).catch(() => {});
 
-    // 村口双檐飞翘雕花红木石础牌坊 (7330, 2174)
+    // 村口双檐飞翘雕花红木石础牌坊（北移至 7330, 2156，留出宽阔无遮挡村前晒埕！）
     const gate = new THREE.Group();
-    gate.position.set(7330, baseY + 0.15, 2174);
+    gate.position.set(7330, baseY + 0.15, 2156);
     for (const px of [-5.2, 5.2]) {
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.75, 8), stoneMat);
       ped.position.set(px, 0.38, 0);

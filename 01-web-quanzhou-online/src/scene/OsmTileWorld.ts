@@ -194,6 +194,7 @@ export class OsmTileWorld {
   private loadingKeys = new Set<string>();
   private lastCenterTile = '';
   private exclusionZones: { x: number; z: number; r: number }[] = [];
+  private exclusionRects: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
   private getElevation: (x: number, z: number) => number;
   private isWaterFn: (x: number, z: number) => boolean = () => false;
   private isWaterOrParkFn: (x: number, z: number) => boolean = () => false;
@@ -403,8 +404,12 @@ export class OsmTileWorld {
     }
   }
 
-  public setExclusionZones(zones: { x: number; z: number; r: number }[]) {
+  public setExclusionZones(
+    zones: { x: number; z: number; r: number }[],
+    rects: { minX: number; maxX: number; minZ: number; maxZ: number }[] = []
+  ) {
     this.exclusionZones = zones;
+    this.exclusionRects = rects;
   }
 
   public setWaterQueries(
@@ -511,6 +516,9 @@ export class OsmTileWorld {
   }
 
   private isExcluded(x: number, z: number): boolean {
+    for (const rc of this.exclusionRects) {
+      if (x >= rc.minX && x <= rc.maxX && z >= rc.minZ && z <= rc.maxZ) return true;
+    }
     for (const zItem of this.exclusionZones) {
       const dx = x - zItem.x;
       const dz = z - zItem.z;
@@ -711,10 +719,10 @@ export class OsmTileWorld {
       if (inQingyuanCore && (cz < -1735 || baseY > 19)) continue;
 
       const inHeritageZone =
-        (cx > -1200 && cx < 1100 && cz > -900 && cz < 1350) ||
+        (cx > -1650 && cx < 1150 && cz > -1200 && cz < 1980) ||
         inQingyuanCore ||
-        Math.hypot(cx - 7330, cz - 2215) < 420 ||
-        Math.hypot(cx - 8814, cz + 4275) < 450;
+        Math.hypot(cx - 7330, cz - 2215) < 920 ||
+        Math.hypot(cx - 8814, cz + 4275) < 1600;
       const h = inQingyuanCore
         ? Math.min(9.5, Math.max(6.5, height))
         : inHeritageZone
@@ -894,11 +902,12 @@ export class OsmTileWorld {
 
         const mx = (x1 + x2) * 0.5;
         const mz = (z1 + z2) * 0.5;
-        // 东海 CBD 样板大道与精雕跨江/跨海大桥核心区跳过重叠底层瓦片道路，杜绝路面叠影穿模
+        // 精雕历史街区（钟楼十字街/西街/涂门街/天后宫/万达前广场/东海大道/三大跨海跨江大桥）跳过重叠瓦片粗糙路面
         if (
+          this.isExcluded(mx, mz) ||
           (mx >= 5235 && mx <= 6490 && Math.abs(mz - 2590) < 32) ||
           Math.hypot(mx - 3110, mz - 2310) < 135 ||
-          Math.hypot(mx - 8814, mz + 4275) < 85
+          Math.hypot(mx - 8814, mz + 4275) < 110
         ) {
           continue;
         }
@@ -1035,9 +1044,9 @@ export class OsmTileWorld {
               // 清源山风景名胜区山麓及以北禁止自动补齐沿街高楼，露出背后连绵苍翠清源山脉！
               if (pz < -1520 && px > -800 && px < 2400) continue;
               const inOld =
-                (px > -1200 && px < 1100 && pz > -900 && pz < 1350) ||
-                Math.hypot(px - 7330, pz - 2215) < 420 ||
-                Math.hypot(px - 8814, pz + 4275) < 450;
+                (px > -1650 && px < 1150 && pz > -1200 && pz < 1980) ||
+                Math.hypot(px - 7330, pz - 2215) < 920 ||
+                Math.hypot(px - 8814, pz + 4275) < 1600;
 
               for (const side of [-1, 1]) {
                 const distOut = inOld ? width * 0.5 + 11.8 : width * 0.5 + 21.0;

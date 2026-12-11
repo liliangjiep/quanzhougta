@@ -443,20 +443,22 @@ export class MiniGtaController {
       return car;
     };
 
-    const ewConfigs: { color: number; dir: 1 | -1; z: number; x: number }[] = [
-      { color: 0xef4444, dir: 1, z: 3.1, x: -90 },
-      { color: 0xf8fafc, dir: 1, z: 3.1, x: -10 },
-      { color: 0x10b981, dir: 1, z: 3.1, x: 70 },
-      { color: 0x3b82f6, dir: -1, z: -3.1, x: 85 },
-      { color: 0xf59e0b, dir: -1, z: -3.1, x: 15 },
-      { color: 0xa855f7, dir: -1, z: -3.1, x: -65 },
+    const ewConfigs: { color: number; dir: 1 | -1; z: number; x: number; min: number; max: number }[] = [
+      // 钟楼东街双向车流（避开钟楼圆岛 R=4.2m 与西街步行骑楼区）
+      { color: 0xef4444, dir: 1, z: 3.6, x: 28, min: 16, max: 155 },
+      { color: 0xf8fafc, dir: 1, z: 3.6, x: 92, min: 16, max: 155 },
+      { color: 0x3b82f6, dir: -1, z: -3.6, x: 125, min: 16, max: 155 },
+      { color: 0xf59e0b, dir: -1, z: -3.6, x: 58, min: 16, max: 155 },
+      // 涂门街（千年清净寺—通淮关岳庙）双向车流
+      { color: 0x10b981, dir: 1, z: 527.6, x: 310, min: 242, max: 622 },
+      { color: 0xa855f7, dir: -1, z: 520.4, x: 540, min: 242, max: 622 },
     ];
     for (const c of ewConfigs) {
       const m = makeCar(c.color);
       m.position.set(c.x, 0, c.z);
       m.rotation.y = c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
       this.group.add(m);
-      this.cars.push({ group: m, axis: 'x', dir: c.dir, speed: 14, currentSpeed: 14, minPos: -115, maxPos: 115 });
+      this.cars.push({ group: m, axis: 'x', dir: c.dir, speed: 12.5, currentSpeed: 12.5, minPos: c.min, maxPos: c.max });
     }
 
     // 异步替换为 Blender 曲面流线轿跑模型 /models/traffic-sedan.glb
@@ -485,16 +487,16 @@ export class MiniGtaController {
       }
     }).catch(() => {});
 
-    // 在东西主干道加入 1 辆巡逻主战坦克 (/models/tank.glb)
+    // 在宝洲街万达广场前主干道加入 1 辆巡逻主战坦克 (/models/tank.glb)
     void new GLTFLoader().loadAsync('/models/tank.glb').then((gltf) => {
       const tank = gltf.scene;
-      tank.position.set(-40, 0, 3.1);
+      tank.position.set(1435, 2.2, 1556);
       tank.rotation.y = Math.PI / 2;
       tank.traverse((c) => {
         if ((c as THREE.Mesh).isMesh) c.castShadow = true;
       });
       this.group.add(tank);
-      this.cars.push({ group: tank, axis: 'x', dir: 1, speed: 6.5, currentSpeed: 6.5, minPos: -115, maxPos: 115 });
+      this.cars.push({ group: tank, axis: 'x', dir: 1, speed: 6.5, currentSpeed: 6.5, minPos: 1395, maxPos: 1565 });
     }).catch(() => {});
   }
 
@@ -502,42 +504,42 @@ export class MiniGtaController {
     const configs = [
       {
         name: '西街阿嬷',
-        dialog: '“后生仔骑小电驴慢点哦，面线糊加醋肉才正宗！”',
-        x: 38,
-        z: -50,
+        dialog: '“后生仔慢点走哦，西街老铺的面线糊加醋肉才正宗！”',
+        x: -435,
+        z: -113,
         axis: 'x' as const,
-        min: 28,
-        max: 88,
+        min: -482,
+        max: -378,
         color: 0xf59e0b,
       },
       {
         name: '簪花小妹',
-        dialog: '“攒够 50 闽南币就可以按 C 打开衣柜戴簪花围啦~”',
-        x: -42,
-        z: -24,
+        dialog: '“在西街抬头就能拍到东西双塔！按 C 打开衣柜就能戴簪花围啦~”',
+        x: -395,
+        z: -122,
         axis: 'x' as const,
-        min: -82,
-        max: -22,
+        min: -458,
+        max: -362,
         color: 0xec4899,
       },
       {
         name: '老泉州伯',
-        dialog: '“晚上九点去南边江边看音乐喷泉，还能按 G 放烟花！”',
-        x: 36,
-        z: 94,
+        dialog: '“涂门街一边是千年清净寺，一边是香火最旺的关岳庙！”',
+        x: 495,
+        z: 513,
         axis: 'x' as const,
-        min: 18,
-        max: 90,
+        min: 445,
+        max: 545,
         color: 0x10b981,
       },
       {
         name: '游客小陈',
-        dialog: '“钟楼下面四通八达，前面开元寺东西塔可壮观了！”',
-        x: -16,
-        z: 8,
+        dialog: '“1934年的泉州钟楼真是古城地标，往西走就是热闹的西街骑楼！”',
+        x: 36,
+        z: 9.2,
         axis: 'x' as const,
-        min: -85,
-        max: 85,
+        min: 18,
+        max: 96,
         color: 0x6366f1,
       },
       {

@@ -218,18 +218,16 @@ export class QuanzhouTerrainAndWater {
   }
 
   private terraformAndBuildDem(dem: DemPayload, cleanWaters: { name: string; pts: [number, number][] }[]) {
-    // 重点世遗与商圈平地台地（消除坡度造成的建筑底座半边悬空）
+    // 重点世遗与商圈平地台地（消除坡度造成的建筑底座半边悬空与街道起伏断裂）
     const flatPads: { x: number; z: number; rInner: number; rOuter: number; targetH: number }[] = [
-      { x: 0, z: 0, rInner: 48, rOuter: 110, targetH: 5.0 }, // 泉州钟楼十字街口
-      { x: -454, z: -205, rInner: 118, rOuter: 185, targetH: 7.0 }, // 开元寺东西塔全院青石台地
-      { x: 343.3, z: 489.8, rInner: 44, rOuter: 95, targetH: 6.2 }, // 涂门街清净寺
-      { x: 525, z: 479, rInner: 42, rOuter: 90, targetH: 7.0 }, // 通淮关岳庙
-      { x: 30.3, z: 1224.5, rInner: 52, rOuter: 110, targetH: 3.2 }, // 天后宫德济门广场
-      { x: 1480, z: 1480, rInner: 110, rOuter: 210, targetH: 2.0 }, // 浦西万达商圈
-      { x: 618, z: -1765, rInner: 56, rOuter: 135, targetH: 18.5 }, // 清源山南麓·宋代老君岩半山观景台地（背靠清源主峰）
-      { x: 7330, z: 2215, rInner: 180, rOuter: 340, targetH: 1.8 }, // 蟳埔民俗村蚝壳厝滨海渔村台地
-      { x: 8814, z: -4185, rInner: 90, rOuter: 190, targetH: 1.5 }, // 洛阳桥南岸蔡襄祠古街广场
-      { x: 8814, z: -4365, rInner: 90, rOuter: 190, targetH: 1.5 }, // 洛阳桥北岸古街台地
+      { x: -210, z: -85, rInner: 430, rOuter: 560, targetH: 6.0 }, // 泉州钟楼—520m西街—开元寺东西塔统一水平古城核心台地
+      { x: 435, z: 505, rInner: 240, rOuter: 340, targetH: 6.5 }, // 涂门街（千年清净寺—通淮关岳庙）完整历史长街台地
+      { x: 30.3, z: 1245, rInner: 135, rOuter: 220, targetH: 3.2 }, // 天后宫·德济门宋元遗址广场台地
+      { x: 1480, z: 1505, rInner: 145, rOuter: 250, targetH: 2.0 }, // 浦西万达商圈与宝洲街前广场
+      { x: 618, z: -1765, rInner: 62, rOuter: 145, targetH: 18.5 }, // 清源山南麓·宋代老君岩半山观景台地
+      { x: 7330, z: 2215, rInner: 195, rOuter: 350, targetH: 1.8 }, // 蟳埔民俗村蚝壳厝滨海渔村台地
+      { x: 8814, z: -4175, rInner: 115, rOuter: 220, targetH: 1.5 }, // 洛阳桥南岸蔡襄祠古街广场
+      { x: 8814, z: -4375, rInner: 105, rOuter: 210, targetH: 1.5 }, // 洛阳桥北岸古街台地
     ];
 
     for (let iz = 0; iz < dem.rows; iz++) {

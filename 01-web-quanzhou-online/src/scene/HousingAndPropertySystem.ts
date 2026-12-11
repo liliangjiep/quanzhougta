@@ -28,8 +28,8 @@ export const QUANZHOU_PROPERTIES: PropertyListing[] = [
     desc: '推门可见开元寺双塔，配闽南红砖茶庭石桌与私家停车坪（每分钟租金 +18币）',
     price: 160,
     rentPerMin: 18,
-    spawnPos: { x: -196, y: 5.75, z: -53 },
-    lookTarget: { x: -240, y: 16, z: -85 },
+    spawnPos: { x: -454, y: 6.25, z: -84 },
+    lookTarget: { x: -454, y: 20, z: -185 },
   },
   {
     id: 'wanda_sky_deck',
@@ -64,14 +64,14 @@ export class HousingAndPropertyVisuals {
 
   constructor(getElevation: (x: number, z: number) => number) {
     this.group.name = 'QuanzhouHousingVisuals';
-    this.buildWestStreetCourtyard(getElevation(-196, -54));
+    this.buildWestStreetCourtyard(getElevation(-454, -84));
     this.buildSkyPenthouseDeck(1480, 52.8, 1466, 18, 14, false);
     this.buildSkyPenthouseDeck(5648, 86.2, 2624, 24, 16, true);
   }
 
   private buildWestStreetCourtyard(baseY: number) {
     const g = new THREE.Group();
-    g.position.set(-196, baseY, -54);
+    g.position.set(-454, baseY, -84);
 
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 });
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.6 });
