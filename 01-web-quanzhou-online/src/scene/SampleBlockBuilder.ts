@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 import { ArchitecturalTextures } from './ProceduralTextures';
 
 export interface ColliderBox {
@@ -170,7 +170,7 @@ export function buildWestStreetSampleBlock(textures: ArchitecturalTextures): Sam
   const building = new THREE.Group();
   building.name = 'BenchmarkMinnanQilou';
 
-  const loader = new GLTFLoader();
+  const loader = createSharedGltfLoader();
   loader.load(
     '/models/qilou.glb?v=2',
     (gltf) => {

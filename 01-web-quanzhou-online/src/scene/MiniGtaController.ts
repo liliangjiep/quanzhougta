@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 import type { ColliderBox } from './SampleBlockBuilder';
 import type { HatItem } from './GameLoopManager';
 import type { TrafficSignalSystem } from './TrafficSignalSystem';
@@ -131,7 +131,7 @@ export class MiniGtaController {
    */
   private async tryLoadStylizedPlayerAndNpcs() {
     try {
-      const gltf = await new GLTFLoader().loadAsync('/models/stylized-citizen.glb');
+      const gltf = await createSharedGltfLoader().loadAsync('/models/stylized-citizen.glb');
       const proto = gltf.scene;
 
       // 1. 升级主角模型
@@ -233,7 +233,7 @@ export class MiniGtaController {
       const res = await fetch(url, { method: 'HEAD' });
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || ct.includes('text/html')) return;
-      const gltf = await new GLTFLoader().loadAsync(url);
+      const gltf = await createSharedGltfLoader().loadAsync(url);
       const model = gltf.scene;
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
@@ -462,7 +462,7 @@ export class MiniGtaController {
     }
 
     // 异步替换为 Blender 曲面流线轿跑模型 /models/traffic-sedan.glb
-    void new GLTFLoader().loadAsync('/models/traffic-sedan.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/traffic-sedan.glb').then((gltf) => {
       for (let i = 0; i < this.cars.length; i++) {
         const clone = gltf.scene.clone(true);
         const col = ewConfigs[i].color;
@@ -488,7 +488,7 @@ export class MiniGtaController {
     }).catch(() => {});
 
     // 在宝洲街万达广场前主干道加入 1 辆巡逻主战坦克 (/models/tank.glb)
-    void new GLTFLoader().loadAsync('/models/tank.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/tank.glb').then((gltf) => {
       const tank = gltf.scene;
       tank.position.set(1435, 2.2, 1556);
       tank.rotation.y = Math.PI / 2;
@@ -785,7 +785,7 @@ export class MiniGtaController {
       const res = await fetch('/models/supercar.glb', { method: 'HEAD' });
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || ct.includes('text/html')) return;
-      const gltf = await new GLTFLoader().loadAsync('/models/supercar.glb');
+      const gltf = await createSharedGltfLoader().loadAsync('/models/supercar.glb');
       const car = gltf.scene;
       this.carWheels = [];
 
@@ -873,7 +873,7 @@ export class MiniGtaController {
 
   private async tryLoadPlayerTankModel() {
     try {
-      const gltf = await new GLTFLoader().loadAsync('/models/tank.glb');
+      const gltf = await createSharedGltfLoader().loadAsync('/models/tank.glb');
       const tank = gltf.scene;
       tank.traverse((c) => {
         if ((c as THREE.Mesh).isMesh) c.castShadow = true;
@@ -900,7 +900,7 @@ export class MiniGtaController {
 
   private async tryLoadPlayerWarshipModel() {
     try {
-      const gltf = await new GLTFLoader().loadAsync('/models/warship.glb');
+      const gltf = await createSharedGltfLoader().loadAsync('/models/warship.glb');
       const ship = gltf.scene;
       ship.traverse((c) => {
         if ((c as THREE.Mesh).isMesh) c.castShadow = true;
@@ -1138,8 +1138,8 @@ export class MiniGtaController {
 
     // 3. 泉州晋江大桥（挂载于 x=3110, y=0.3, z=2198, rotY=0：北引桥 2198..2224，主桥面 2224..2424 高 6.82m，南引桥 2424..2458）
     if (Math.abs(x - 3110) <= 7.8 && z >= 2198 && z <= 2458) {
-      const northLand = Math.max(0.45, this.elevationSampler(3110, 2196));
-      const southLand = Math.max(0.45, this.elevationSampler(3110, 2460));
+      const northLand = Math.max(1.82, this.elevationSampler(3110, 2196) + 0.22);
+      const southLand = Math.max(1.82, this.elevationSampler(3110, 2460) + 0.22);
       if (z < 2224) {
         const t = (z - 2198) / 26.0;
         return northLand + t * (6.82 - northLand);
@@ -1164,9 +1164,15 @@ export class MiniGtaController {
       return 1.54 + t * (3.68 - 1.54);
     }
 
-    // 5. 蟳埔渔港观海木栈桥 (x=7330 ± 4.3, z=2325..2416)
+    // 5. 蟳埔渔港观海木栈桥、清源山老君岩水平石埕拜台与东海摩天轮滨海花岗岩广场顶面精确托举（消除 DEM 网格边缘双线性插值斜率）
     if (Math.abs(x - 7330) <= 4.3 && z >= 2325 && z <= 2416) {
       return 1.72;
+    }
+    if (Math.abs(x - 618) <= 29.2 && Math.abs(z + 1765) <= 29.2) {
+      return this.elevationSampler(618, -1765) + 0.22;
+    }
+    if (Math.abs(x - 6088) <= 74 && Math.abs(z - 2665) <= 58.5) {
+      return Math.max(1.0, this.elevationSampler(6088, 2665)) + 0.21;
     }
 
     const base = this.elevationSampler(x, z);

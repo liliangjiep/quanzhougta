@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 
 export interface StreetSiteSpot {
   id: string;
@@ -148,7 +148,7 @@ export class StreetStoresAndPerformers {
   public readonly group = new THREE.Group();
   private performerBows: THREE.Object3D[] = [];
   private noteRings: THREE.Mesh[] = [];
-  private loader = new GLTFLoader();
+  private loader = createSharedGltfLoader();
 
   constructor(getElevation: (x: number, z: number) => number) {
     this.group.name = 'QuanzhouStreetStoresAndPerformers';

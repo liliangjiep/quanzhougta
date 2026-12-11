@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 
 export interface RideOffer {
   id: string;
@@ -164,7 +164,7 @@ export class NavigationAndRideVisuals {
     this.waitingPassenger.position.set(1.6, 0, 0);
 
     // 异步升级为 Blender 5.3 圆润 3D 潮流市民乘客精模（绑定右肩挥手叫车关节）
-    void new GLTFLoader().loadAsync('/models/stylized-citizen.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/stylized-citizen.glb').then((gltf) => {
       const model = gltf.scene;
       const jacketMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.6 });
       model.traverse((c) => {

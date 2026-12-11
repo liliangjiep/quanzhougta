@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ArchitecturalTextures } from './ProceduralTextures';
 
@@ -74,7 +74,7 @@ export class QuanzhouWorldLandmarksAndFX {
   private fireworks: FireworkBurst[] = [];
   private fishingBoats: { group: THREE.Group; baseY: number; phase: number }[] = [];
   private steamRings: THREE.Mesh[] = [];
-  private loader = new GLTFLoader();
+  private loader = createSharedGltfLoader();
 
   constructor(
     textures: ArchitecturalTextures,
@@ -302,14 +302,15 @@ export class QuanzhouWorldLandmarksAndFX {
    * 3. 晋江大桥南岸下桥引坡补齐（与 bridge.glb 南端 z=2424, y=6.8m 毫米级平顺衔接，实现南北双向通车）
    */
   private buildJinjiangBridgeSouthRamp() {
-    // bridge.glb 挂载于 (3110, 0.3, 2198), rotY = 0 -> 北引坡 z:2198..2224, 主桥面 z:2224..2424 (顶面 y=6.8m)
-    const rampLen = Math.hypot(34, 6.5);
-    const pitch = Math.atan2(6.5, 34);
+    // bridge.glb 挂载于 (3110, 0.3, 2198), 主桥面南端 z=2424 (顶面 y=6.82m) 平顺下接 z=2458 南岸立交路面 (顶面 y=1.82m)
+    const dropH = 5.0;
+    const rampLen = Math.hypot(34, dropH);
+    const pitch = Math.atan2(dropH, 34);
     const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.55 });
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.7 });
 
     const rampGroup = new THREE.Group();
-    rampGroup.position.set(3110, 3.55, 2441);
+    rampGroup.position.set(3110, 4.05, 2441);
     rampGroup.rotation.x = pitch;
 
     const deck = new THREE.Mesh(new THREE.BoxGeometry(14.4, 0.55, rampLen), asphaltMat);

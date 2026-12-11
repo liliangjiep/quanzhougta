@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ArchitecturalTextures } from './ProceduralTextures';
 import type { ColliderBox } from './SampleBlockBuilder';
@@ -347,7 +347,7 @@ export class QuanzhouShowcaseBoulevard {
   }
 
   private buildSkylineEnsemble(baseY: number) {
-    const loader = new GLTFLoader();
+    const loader = createSharedGltfLoader();
 
     // 为高精度摩天楼玻璃主体注入深钢青蓝 3D 假室内视差着色器（1:1 对标参考视频蓝青色通透玻璃幕墙）
     const bambooFacade = createFacadeInteriorMaterial({
@@ -487,7 +487,7 @@ export class QuanzhouShowcaseBoulevard {
     for (const g of pitGeos) g.dispose();
     if (mergedPits) this.group.add(new THREE.Mesh(mergedPits, pitMat));
 
-    void new GLTFLoader().loadAsync('/models/lush-street-tree.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/lush-street-tree.glb').then((gltf) => {
       const proto = gltf.scene;
       proto.traverse((c) => {
         const m = c as THREE.Mesh;
@@ -543,7 +543,7 @@ export class QuanzhouShowcaseBoulevard {
       });
     }
 
-    void new GLTFLoader().loadAsync('/models/traffic-sedan.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/traffic-sedan.glb').then((gltf) => {
       const proto = gltf.scene;
       this.cars.forEach((carItem, idx) => {
         const col = configs[idx].color;

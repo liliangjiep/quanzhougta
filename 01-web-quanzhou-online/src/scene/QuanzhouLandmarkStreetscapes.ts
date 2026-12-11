@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ArchitecturalTextures } from './ProceduralTextures';
 import type { ColliderBox } from './SampleBlockBuilder';
@@ -55,6 +55,9 @@ function makeShopBannerTexture(name: string, sub: string, theme: 'red' | 'dark' 
  * 3. 涂门街世遗长廊（千年清净寺 + 通淮关岳庙 405m 双向四车道林荫骑楼大街与寺前白石拜埕广场）
  * 4. 天后宫 · 德济门宋元石城垣遗址广场（护城河三孔宋代石拱桥 + 考古条石城基 + 天后路骑楼）
  * 5. 浦西万达现代商业广场与宝洲街四车道林荫大道（几何花岗岩前广场 + 镜面涌泉水景 + 发光精神堡垒）
+ * 6. 清源山盘山景观公路 + 山门四柱三间石牌坊 + 老君岩青石望柱护栏与双翼六角飞檐凉亭
+ * 7. 丰泽江滨公园 360m 亲水生态绿道 + 汉白玉驳岸石栏杆 + 观江双亭 + 万达至江滨纵向连接大道
+ * 8. 晋江大桥南北岸立交互通桥头广场 + 引桥防撞护栏门架路牌 + 东海摩天轮滨海花岗岩乐园广场
  */
 export class QuanzhouLandmarkStreetscapes {
   public readonly group = new THREE.Group();
@@ -63,6 +66,9 @@ export class QuanzhouLandmarkStreetscapes {
   private qilouSlots: QilouPlacement[] = [];
   private treeSlots: PropPlacement[] = [];
   private lampSlots: PropPlacement[] = [];
+  private kioskSlots: PropPlacement[] = [];
+  private xiaobaiSlots: PropPlacement[] = [];
+  private riverBoatSlots: PropPlacement[] = [];
 
   private asphaltMat: THREE.MeshStandardMaterial;
   private stoneStreetMat: THREE.MeshStandardMaterial;
@@ -145,6 +151,9 @@ export class QuanzhouLandmarkStreetscapes {
     this.buildTumenHeritageBoulevard();
     this.buildTianhouDejimenPlaza();
     this.buildPuxiWandaCommercialPlaza();
+    this.buildQingyuanMountainScenicRoad();
+    this.buildFengzeRiversideGreenway();
+    this.buildJinjiangBridgeInterchangeAndFerrisPlaza();
 
     void this.loadSharedModelsIntoSlots();
   }
@@ -658,10 +667,548 @@ export class QuanzhouLandmarkStreetscapes {
   }
 
   /**
+   * 通用石雕望柱护栏构建辅助（用于江滨驳岸、老君岩拜台、登山御道与摩天轮海滨看台）
+   */
+  private buildStoneBalustrade(
+    target: THREE.Group,
+    x1: number,
+    z1: number,
+    x2: number,
+    z2: number,
+    yBase: number,
+    postSpacing = 3.6
+  ) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.8) return;
+    const yaw = Math.atan2(dx, dz);
+    const geos: THREE.BufferGeometry[] = [];
+
+    // 底部地袱石 + 中部拦板横梁 + 顶部寻杖扶手
+    for (const [h, w, yOff] of [
+      [0.18, 0.34, 0.09],
+      [0.12, 0.20, 0.54],
+      [0.14, 0.26, 0.92],
+    ]) {
+      const bar = new THREE.BoxGeometry(w, h, len);
+      bar.rotateY(yaw);
+      bar.translate((x1 + x2) * 0.5, yBase + yOff, (z1 + z2) * 0.5);
+      geos.push(bar);
+    }
+
+    const posts = Math.max(2, Math.round(len / postSpacing) + 1);
+    for (let i = 0; i < posts; i++) {
+      const t = i / (posts - 1);
+      const px = x1 + dx * t;
+      const pz = z1 + dz * t;
+      const post = new THREE.BoxGeometry(0.32, 1.12, 0.32);
+      post.rotateY(yaw);
+      post.translate(px, yBase + 0.56, pz);
+      const finial = new THREE.SphereGeometry(0.18, 8, 6);
+      finial.translate(px, yBase + 1.18, pz);
+      geos.push(post, finial);
+    }
+
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((x) => x.dispose());
+    if (merged) {
+      const mesh = new THREE.Mesh(merged, this.curbMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      target.add(mesh);
+    }
+  }
+
+  /**
+   * 通用闽南朱红六角重檐飞脊观景凉亭（用于清源山老君岩拜台与丰泽江滨公园水岸）
+   */
+  private buildMinnanHexPavilion(x: number, yBase: number, z: number): THREE.Group {
+    const pav = new THREE.Group();
+    pav.position.set(x, yBase, z);
+
+    const colMat = new THREE.MeshStandardMaterial({ color: 0x8b1e1e, roughness: 0.55 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.68 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.6, roughness: 0.35 });
+
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 4.4, 0.42, 6), this.curbMat);
+    plinth.position.y = 0.21;
+    plinth.receiveShadow = true;
+    pav.add(plinth);
+
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      const cx = Math.cos(ang) * 3.25;
+      const cz = Math.sin(ang) * 3.25;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 3.2, 10), colMat);
+      col.position.set(cx, 2.0, cz);
+      col.castShadow = true;
+      pav.add(col);
+
+      // 亭内美人靠坐凳（留出南北进出通道）
+      if (i !== 1 && i !== 4) {
+        const nextAng = ((i + 1) / 6) * Math.PI * 2 + Math.PI / 6;
+        const nx = Math.cos(nextAng) * 3.25;
+        const nz = Math.sin(nextAng) * 3.25;
+        const bench = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 3.1), colMat);
+        bench.position.set((cx + nx) * 0.5, 0.62, (cz + nz) * 0.5);
+        bench.rotation.y = Math.atan2(nx - cx, nz - cz);
+        pav.add(bench);
+      }
+    }
+
+    const lowerRoof = new THREE.Mesh(new THREE.ConeGeometry(4.95, 1.35, 6), roofMat);
+    lowerRoof.position.y = 4.15;
+    lowerRoof.castShadow = true;
+    const upperNeck = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.65, 0.65, 6), colMat);
+    upperNeck.position.y = 4.85;
+    const upperRoof = new THREE.Mesh(new THREE.ConeGeometry(3.45, 1.45, 6), roofMat);
+    upperRoof.position.y = 5.75;
+    upperRoof.castShadow = true;
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), goldMat);
+    finial.position.y = 6.58;
+
+    pav.add(lowerRoof, upperNeck, upperRoof, finial);
+    return pav;
+  }
+
+  /**
+   * 6. 清源山盘山景观公路 + 5A 山门石雕牌坊 + 老君岩拜台青石护栏与双翼六角凉亭 (618, -1765)
+   */
+  private buildQingyuanMountainScenicRoad() {
+    const g = new THREE.Group();
+
+    // 蜿蜒盘山双车道柏油景观公路（按每 12m 细分采样 DEM 贴地爬升，外侧带花岗岩山崖防撞栏）
+    const waypoints: [number, number][] = [
+      [548, -1480],
+      [568, -1542],
+      [592, -1596],
+      [618, -1638],
+      [656, -1678],
+      [682, -1726],
+      [696, -1784],
+    ];
+    const finePts: [number, number, number][] = [];
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const [x1, z1] = waypoints[i];
+      const [x2, z2] = waypoints[i + 1];
+      const segLen = Math.hypot(x2 - x1, z2 - z1);
+      const steps = Math.max(2, Math.ceil(segLen / 12));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        const px = x1 + (x2 - x1) * t;
+        const pz = z1 + (z2 - z1) * t;
+        finePts.push([px, this.getElevation(px, pz) + 0.16, pz]);
+      }
+    }
+    const lastWp = waypoints[waypoints.length - 1];
+    finePts.push([lastWp[0], this.getElevation(lastWp[0], lastWp[1]) + 0.16, lastWp[1]]);
+
+    const roadGeos: THREE.BufferGeometry[] = [];
+    const yellowGeos: THREE.BufferGeometry[] = [];
+    const guardGeos: THREE.BufferGeometry[] = [];
+
+    for (let i = 0; i < finePts.length - 1; i++) {
+      const [x1, y1, z1] = finePts[i];
+      const [x2, y2, z2] = finePts[i + 1];
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const dz = z2 - z1;
+      const horiz = Math.hypot(dx, dz);
+      const len3d = Math.hypot(horiz, dy);
+      const yaw = Math.atan2(dx, dz);
+      const pitch = -Math.atan2(dy, horiz);
+      const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+      const m4 = new THREE.Matrix4().makeRotationFromEuler(euler);
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5;
+      const mz = (z1 + z2) * 0.5;
+      m4.setPosition(mx, my, mz);
+
+      const seg = new THREE.BoxGeometry(10.4, 0.24, len3d + 1.8);
+      seg.applyMatrix4(m4);
+      roadGeos.push(seg);
+
+      const yLine = new THREE.BoxGeometry(0.22, 0.27, len3d + 1.2);
+      yLine.applyMatrix4(m4);
+      yellowGeos.push(yLine);
+
+      // 盘山公路两侧山崖花岗岩防撞护栏与反光柱
+      const nx = -dz / (horiz || 1);
+      const nz = dx / (horiz || 1);
+      for (const side of [-1, 1]) {
+        const railM = new THREE.Matrix4().makeRotationFromEuler(euler);
+        railM.setPosition(mx + nx * 5.35 * side, my + 0.45, mz + nz * 5.35 * side);
+        const rail = new THREE.BoxGeometry(0.34, 0.68, len3d + 1.0);
+        rail.applyMatrix4(railM);
+        guardGeos.push(rail);
+      }
+      if (i % 2 === 0) {
+        this.lampSlots.push({
+          x: mx + nx * 5.8,
+          y: my - 0.1,
+          z: mz + nz * 5.8,
+          rotY: yaw - Math.PI / 2,
+          scale: 0.95,
+        });
+      }
+    }
+
+    g.add(
+      new THREE.Mesh(mergeGeometries(roadGeos, false)!, this.asphaltMat),
+      new THREE.Mesh(mergeGeometries(yellowGeos, false)!, this.yellowLineMat),
+      new THREE.Mesh(mergeGeometries(guardGeos, false)!, this.curbMat)
+    );
+    roadGeos.forEach((x) => x.dispose());
+    yellowGeos.forEach((x) => x.dispose());
+    guardGeos.forEach((x) => x.dispose());
+
+    // 清源山山门前迎宾广场 (618, -1650) + 四柱三间石雕冲天山门大牌坊 (618, -1658)
+    const gateY = this.getElevation(618, -1654);
+    const gatePlaza = new THREE.Mesh(new THREE.BoxGeometry(46, 0.24, 34), this.granitePlazaMat);
+    gatePlaza.position.set(618, gateY + 0.08, -1652);
+    gatePlaza.receiveShadow = true;
+    g.add(gatePlaza);
+
+    const arch = new THREE.Group();
+    arch.position.set(618, gateY + 0.18, -1658);
+    for (const [px, h] of [
+      [-8.2, 6.8],
+      [-3.8, 8.2],
+      [3.8, 8.2],
+      [8.2, 6.8],
+    ]) {
+      const drum = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.3), this.curbMat);
+      drum.position.set(px, 0.45, 0);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.62, h, 0.62), this.curbMat);
+      pillar.position.set(px, h * 0.5, 0);
+      pillar.castShadow = true;
+      arch.add(drum, pillar);
+    }
+    const mainLintel = new THREE.Mesh(
+      new THREE.BoxGeometry(18.2, 0.72, 1.15),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
+    );
+    mainLintel.position.set(0, 6.45, 0);
+    const centerCap = new THREE.Mesh(
+      new THREE.BoxGeometry(9.6, 0.85, 1.35),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.68 })
+    );
+    centerCap.position.set(0, 7.95, 0);
+    const qyTex = makeShopBannerTexture('清源山 · 第一山', '国家5A级风景名胜区 · 宋代老君造像', 'dark');
+    const qyBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 1.55, 0.26),
+      new THREE.MeshStandardMaterial({
+        map: qyTex,
+        emissiveMap: qyTex,
+        emissive: new THREE.Color(0xffe4b5),
+        emissiveIntensity: 0.62,
+      })
+    );
+    qyBoard.position.set(0, 7.12, 0);
+    arch.add(mainLintel, centerCap, qyBoard);
+    g.add(arch);
+
+    // 山门旁候客「泉州小白」接驳车与迎客古榕
+    this.xiaobaiSlots.push({ x: 602, y: gateY + 0.18, z: -1648, rotY: 0.4, scale: 1.0 });
+    this.treeSlots.push({ x: 598, y: gateY + 0.18, z: -1660, rotY: 0.6, scale: 1.35 });
+    this.treeSlots.push({ x: 638, y: gateY + 0.18, z: -1660, rotY: 2.1, scale: 1.35 });
+
+    // 老君岩半山拜台 (618, -1765) 三面青石雕花望柱护栏 + 登山御道双侧石栏 + 双翼朱红六角观山凉亭
+    const terraceY = this.getElevation(618, -1765) + 0.2;
+    this.buildStoneBalustrade(g, 590, -1792, 590, -1737, terraceY);
+    this.buildStoneBalustrade(g, 646, -1792, 646, -1737, terraceY);
+    this.buildStoneBalustrade(g, 590, -1737, 612.2, -1737, terraceY);
+    this.buildStoneBalustrade(g, 623.8, -1737, 646, -1737, terraceY);
+
+    // 登山御道两侧坡面扶手石栏与山道庭院灯 (z: -1662 -> -1737)
+    for (let z = -1666; z >= -1730; z -= 16) {
+      const zNext = Math.max(-1736, z - 16);
+      const yMid = (this.getElevation(618, z) + this.getElevation(618, zNext)) * 0.5 + 0.18;
+      this.buildStoneBalustrade(g, 613.0, z, 613.0, zNext, yMid, 4.0);
+      this.buildStoneBalustrade(g, 623.0, z, 623.0, zNext, yMid, 4.0);
+      this.lampSlots.push({ x: 612.2, y: yMid, z: (z + zNext) * 0.5, rotY: Math.PI / 2, scale: 0.9 });
+      this.lampSlots.push({ x: 623.8, y: yMid, z: (z + zNext) * 0.5, rotY: -Math.PI / 2, scale: 0.9 });
+    }
+
+    g.add(
+      this.buildMinnanHexPavilion(602.5, terraceY, -1754),
+      this.buildMinnanHexPavilion(633.5, terraceY, -1754)
+    );
+    this.treeSlots.push({ x: 593, y: terraceY, z: -1776, rotY: 0.9, scale: 1.4 });
+    this.treeSlots.push({ x: 643, y: terraceY, z: -1776, rotY: 2.3, scale: 1.4 });
+
+    this.group.add(g);
+  }
+
+  /**
+   * 7. 丰泽江滨公园 360m 亲水生态绿道 + 汉白玉驳岸栏杆 + 观江双亭 + 万达至江滨纵向连接大道 (1480, 1875)
+   */
+  private buildFengzeRiversideGreenway() {
+    const baseY = Math.max(0.9, this.getElevation(1480, 1855));
+    const g = new THREE.Group();
+
+    // 1. 晋江北岸 360m 花岗岩防洪驳岸石墙 + 360m×62m 滨江公园花岗岩大广场 (x: 1300..1660, z: 1828..1890)
+    const seawall = new THREE.Mesh(new THREE.BoxGeometry(364, baseY + 1.8, 2.4), this.curbMat);
+    seawall.position.set(1480, (baseY - 1.4) * 0.5, 1889.6);
+    const parkPlaza = new THREE.Mesh(new THREE.BoxGeometry(364, 0.22, 62), this.granitePlazaMat);
+    parkPlaza.position.set(1480, baseY + 0.08, 1859);
+    parkPlaza.receiveShadow = true;
+    g.add(seawall, parkPlaza);
+
+    // 沿江岸线连续 360m 汉白玉石雕望柱亲水护栏 (z = 1889.2)
+    for (let x = 1300; x < 1660; x += 45) {
+      this.buildStoneBalustrade(g, x, 1889.2, x + 45, 1889.2, baseY + 0.18, 3.75);
+    }
+
+    // 2. 360m 铁锈红透水塑胶生态慢跑/骑行绿道 (z = 1844, 宽 5.4m) + 两侧翠绿草坪花坛带
+    const trackMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.78 });
+    const lawnMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.88 });
+    const greenway = new THREE.Mesh(new THREE.BoxGeometry(360, 0.25, 5.4), trackMat);
+    greenway.position.set(1480, baseY + 0.105, 1844);
+    greenway.receiveShadow = true;
+    g.add(greenway);
+
+    const dashGeos: THREE.BufferGeometry[] = [];
+    for (let x = 1306; x <= 1654; x += 6) {
+      const d = new THREE.BoxGeometry(2.6, 0.02, 0.14);
+      d.translate(x, baseY + 0.24, 1844);
+      dashGeos.push(d);
+    }
+    g.add(new THREE.Mesh(mergeGeometries(dashGeos, false)!, this.whiteLineMat));
+    dashGeos.forEach((x) => x.dispose());
+
+    for (const lx of [1365, 1418, 1542, 1595]) {
+      const bedRim = new THREE.Mesh(new THREE.BoxGeometry(38, 0.36, 8.5), this.curbMat);
+      bedRim.position.set(lx, baseY + 0.22, 1854);
+      const grass = new THREE.Mesh(new THREE.BoxGeometry(36.8, 0.40, 7.3), lawnMat);
+      grass.position.set(lx, baseY + 0.24, 1854);
+      g.add(bedRim, grass);
+    }
+
+    // 3. 音乐喷泉东西两翼对称朱红重檐观江凉亭 + 24H 滨江现代茶歇便利店 + 晋江水面游弋彩绘木渔船
+    g.add(
+      this.buildMinnanHexPavilion(1442, baseY + 0.18, 1873),
+      this.buildMinnanHexPavilion(1518, baseY + 0.18, 1873)
+    );
+    this.kioskSlots.push({ x: 1544, y: baseY + 0.2, z: 1835, rotY: 0, scale: 1.0 });
+    this.riverBoatSlots.push({ x: 1446, y: 0.24, z: 1928, rotY: 1.42, scale: 1.05 });
+    this.riverBoatSlots.push({ x: 1524, y: 0.24, z: 1952, rotY: -1.65, scale: 1.0 });
+
+    // 4. 江滨北路双向四车道林荫景观大道 (z = 1820) + 浦西万达直达江滨公园纵向四车道中轴大道 (x = 1480, z: 1552..1820)
+    const jiangbinRoad = new THREE.Mesh(new THREE.BoxGeometry(364, 0.25, 16), this.asphaltMat);
+    jiangbinRoad.position.set(1480, baseY + 0.11, 1820);
+    jiangbinRoad.receiveShadow = true;
+    g.add(jiangbinRoad);
+    for (const off of [-0.22, 0.22]) {
+      const yl = new THREE.Mesh(new THREE.BoxGeometry(362, 0.02, 0.15), this.yellowLineMat);
+      yl.position.set(1480, baseY + 0.245, 1820 + off);
+      g.add(yl);
+    }
+
+    // 万达至江滨纵向连接大道（按 24m 分段贴合地形高程，两侧配齐行道榕树与路灯）
+    for (let z = 1564; z <= 1808; z += 24) {
+      const ySeg = this.getElevation(1480, z);
+      const linkSeg = new THREE.Mesh(new THREE.BoxGeometry(16, 0.24, 25.5), this.asphaltMat);
+      linkSeg.position.set(1480, ySeg + 0.11, z);
+      linkSeg.receiveShadow = true;
+      const linkSwL = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.20, 25.5), this.granitePlazaMat);
+      linkSwL.position.set(1469.8, ySeg + 0.09, z);
+      const linkSwR = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.20, 25.5), this.granitePlazaMat);
+      linkSwR.position.set(1490.2, ySeg + 0.09, z);
+      const linkYl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 25.2), this.yellowLineMat);
+      linkYl.position.set(1480, ySeg + 0.12, z);
+      g.add(linkSeg, linkSwL, linkSwR, linkYl);
+
+      this.treeSlots.push({ x: 1469.5, y: ySeg + 0.18, z, rotY: z * 0.3, scale: 1.05 });
+      this.treeSlots.push({ x: 1490.5, y: ySeg + 0.18, z, rotY: z * 0.5, scale: 1.05 });
+      if (z % 48 === 28) {
+        this.lampSlots.push({ x: 1471.2, y: ySeg + 0.18, z: z + 8, rotY: Math.PI / 2, scale: 1.05 });
+        this.lampSlots.push({ x: 1488.8, y: ySeg + 0.18, z: z + 8, rotY: -Math.PI / 2, scale: 1.05 });
+      }
+    }
+
+    for (let x = 1312; x <= 1648; x += 24) {
+      if (Math.abs(x - 1480) > 18) {
+        this.treeSlots.push({ x, y: baseY + 0.18, z: 1837.5, rotY: x * 0.4, scale: 1.12 });
+      }
+      if (Math.abs(x - 1480) > 46) {
+        this.treeSlots.push({ x, y: baseY + 0.18, z: 1883.5, rotY: x * 0.7, scale: 1.18 });
+      }
+      this.lampSlots.push({ x: x + 6, y: baseY + 0.18, z: 1886.8, rotY: Math.PI, scale: 1.0 });
+      this.lampSlots.push({ x, y: baseY + 0.18, z: 1829.2, rotY: 0, scale: 1.05 });
+    }
+
+    this.group.add(g);
+  }
+
+  /**
+   * 8. 晋江大桥南北立交互通桥头广场与引道防撞护栏 (3110, 2310) + 东海摩天轮滨海游乐广场 (6088, 2665)
+   */
+  private buildJinjiangBridgeInterchangeAndFerrisPlaza() {
+    const g = new THREE.Group();
+    const steelBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      metalness: 0.65,
+      roughness: 0.3,
+    });
+    const lawnMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.88 });
+
+    // --- A. 晋江大桥南岸立交桥头互通广场 (z: 2456..2565) 与北岸立交桥头广场 (z: 2080..2198) ---
+    for (const side of ['south', 'north'] as const) {
+      const isSouth = side === 'south';
+      const zCenter = isSouth ? 2508 : 2142;
+      const baseY = Math.max(1.2, this.getElevation(3110, zCenter));
+
+      // 桥头十字立交基底花岗岩广场 + 纵向引桥主干道 + 东西向滨江互通干道
+      const interchangePad = new THREE.Mesh(new THREE.BoxGeometry(190, 0.20, 108), this.granitePlazaMat);
+      interchangePad.position.set(3110, baseY + 0.07, zCenter);
+      interchangePad.receiveShadow = true;
+
+      const mainApproach = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.25, 112), this.asphaltMat);
+      mainApproach.position.set(3110, baseY + 0.11, zCenter);
+      mainApproach.receiveShadow = true;
+
+      const crossAvenue = new THREE.Mesh(new THREE.BoxGeometry(240, 0.25, 16.0), this.asphaltMat);
+      crossAvenue.position.set(3110, baseY + 0.11, zCenter);
+      crossAvenue.receiveShadow = true;
+
+      const ylNS = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.27, 110), this.yellowLineMat);
+      ylNS.position.set(3110, baseY + 0.12, zCenter);
+      const ylEW = new THREE.Mesh(new THREE.BoxGeometry(236, 0.27, 0.26), this.yellowLineMat);
+      ylEW.position.set(3110, baseY + 0.12, zCenter);
+      g.add(interchangePad, mainApproach, crossAvenue, ylNS, ylEW);
+
+      // 四角立交生态草坪绿岛与防撞路缘 + 浓荫榕树群
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const ix = 3110 + sx * 38;
+          const iz = zCenter + sz * 28;
+          const islandRim = new THREE.Mesh(new THREE.CylinderGeometry(14.5, 15.2, 0.38, 24), this.curbMat);
+          islandRim.position.set(ix, baseY + 0.22, iz);
+          const islandGrass = new THREE.Mesh(new THREE.CylinderGeometry(13.6, 13.6, 0.42, 24), lawnMat);
+          islandGrass.position.set(ix, baseY + 0.24, iz);
+          g.add(islandRim, islandGrass);
+          this.treeSlots.push({ x: ix, y: baseY + 0.35, z: iz, rotY: ix + iz, scale: 1.32 });
+          this.treeSlots.push({ x: ix + sx * 8, y: baseY + 0.35, z: iz + sz * 5, rotY: ix, scale: 1.08 });
+        }
+      }
+
+      // 引桥口两侧高规格混凝土防撞墙 + 蓝色钢结构防抛护栏 + 高速级门架绿底指路牌
+      const gateZ = isSouth ? 2472 : 2182;
+      const gantry = new THREE.Group();
+      gantry.position.set(3110, baseY + 0.18, gateZ);
+      const postMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7, roughness: 0.3 });
+      for (const px of [-9.4, 9.4]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 6.8, 12), postMat);
+        post.position.set(px, 3.4, 0);
+        gantry.add(post);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(19.6, 0.38, 0.38), postMat);
+      beam.position.set(0, 6.3, 0);
+      const signTex = makeShopBannerTexture(
+        isSouth ? '⬆ 晋江大桥 · 中心市区' : '⬇ 晋江大桥 · 晋江南岸',
+        'JINJIANG BRIDGE · 丰海路 / 江滨大道互通',
+        'blue'
+      );
+      const signMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(11.6, 2.05, 0.24),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissiveMap: signTex,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: 0.48,
+        })
+      );
+      signMesh.position.set(0, 6.15, 0);
+      gantry.add(beam, signMesh);
+      g.add(gantry);
+
+      for (let x = 3010; x <= 3210; x += 28) {
+        if (Math.abs(x - 3110) > 16) {
+          this.lampSlots.push({ x, y: baseY + 0.18, z: zCenter - 9.2, rotY: 0, scale: 1.08 });
+          this.lampSlots.push({ x, y: baseY + 0.18, z: zCenter + 9.2, rotY: Math.PI, scale: 1.08 });
+        }
+      }
+    }
+
+    // 南引桥斜坡 (z: 2424..2458, 顶高 6.82m -> 1.82m) 双侧升级蓝色钢构护栏立柱 + 全桥南北对称高杆桥灯序列
+    const rampPitch = Math.atan2(5.0, 34);
+    const rampRailGroup = new THREE.Group();
+    rampRailGroup.position.set(3110, 4.05, 2441);
+    rampRailGroup.rotation.x = rampPitch;
+    const rampLen = Math.hypot(34, 5.0);
+    for (const sx of [-7.15, 7.15]) {
+      const topTube = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, rampLen), steelBlueMat);
+      topTube.position.set(sx, 1.28, 0);
+      rampRailGroup.add(topTube);
+      for (let rz = -15; rz <= 15; rz += 3.75) {
+        const stanchion = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), steelBlueMat);
+        stanchion.position.set(sx, 1.02, rz);
+        rampRailGroup.add(stanchion);
+      }
+    }
+    g.add(rampRailGroup);
+
+    // 主桥面与引桥两侧跨江对称路灯 (z: 2230..2420, 桥面顶高 y=7.1m)
+    for (let bz = 2232; bz <= 2416; bz += 23) {
+      this.lampSlots.push({ x: 3102.9, y: 7.05, z: bz, rotY: Math.PI / 2, scale: 1.05 });
+      this.lampSlots.push({ x: 3117.1, y: 7.05, z: bz, rotY: -Math.PI / 2, scale: 1.05 });
+    }
+
+    // --- B. 东海摩天轮滨海游乐花岗岩广场 (6088, 2665) ---
+    const ferrisY = Math.max(1.0, this.getElevation(6088, 2665));
+    const ferrisPlaza = new THREE.Mesh(new THREE.BoxGeometry(148, 0.22, 118), this.granitePlazaMat);
+    ferrisPlaza.position.set(6088, ferrisY + 0.08, 2665);
+    ferrisPlaza.receiveShadow = true;
+    g.add(ferrisPlaza);
+
+    // 摩天轮南侧临海观景汉白玉护栏 (z = 2722)
+    for (let x = 6018; x < 6158; x += 35) {
+      this.buildStoneBalustrade(g, x, 2722, x + 35, 2722, ferrisY + 0.18, 3.5);
+    }
+
+    // 东海之眼摩天轮发光迎宾拱门 (6088, 2681) + 24H 现代便利店 + 环广场古榕与路灯
+    const fwGate = new THREE.Group();
+    fwGate.position.set(6088, ferrisY + 0.18, 2681);
+    for (const px of [-6.4, 6.4]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 6.2, 14), steelBlueMat);
+      col.position.set(px, 3.1, 0);
+      fwGate.add(col);
+    }
+    const fwTex = makeShopBannerTexture('东海之眼 · 摩天轮公园', 'QUANZHOU BAY FERRIS WHEEL PLAZA', 'blue');
+    const fwSign = new THREE.Mesh(
+      new THREE.BoxGeometry(13.6, 1.55, 0.34),
+      new THREE.MeshStandardMaterial({
+        map: fwTex,
+        emissiveMap: fwTex,
+        emissive: new THREE.Color(0xe0f2fe),
+        emissiveIntensity: 0.72,
+      })
+    );
+    fwSign.position.set(0, 5.85, 0);
+    fwGate.add(fwSign);
+    g.add(fwGate);
+
+    this.kioskSlots.push({ x: 6118, y: ferrisY + 0.2, z: 2678, rotY: -0.5, scale: 1.0 });
+    for (const [tx, tz] of [
+      [6046, 2686],
+      [6130, 2686],
+      [6042, 2642],
+      [6134, 2642],
+    ]) {
+      this.treeSlots.push({ x: tx, y: ferrisY + 0.2, z: tz, rotY: tx * 0.4, scale: 1.25 });
+      this.lampSlots.push({ x: tx + 6, y: ferrisY + 0.2, z: tz + 4, rotY: 0, scale: 1.05 });
+    }
+
+    this.group.add(g);
+  }
+
+  /**
    * 异步批量克隆挂载高精度 west-qilou.glb（含 512px 红砖贴图与三连拱柱廊）、古榕树与复古铸铁街灯
    */
   private async loadSharedModelsIntoSlots() {
-    const loader = new GLTFLoader();
+    const loader = createSharedGltfLoader();
 
     // 1. 连绵闽南红砖南洋骑楼群 + 老字号门头店招
     try {
@@ -747,6 +1294,42 @@ export class QuanzhouLandmarkStreetscapes {
         inst.rotation.y = l.rotY;
         inst.scale.setScalar(l.scale);
         this.group.add(inst);
+      }
+    } catch {
+      // 忽略模型缺失
+    }
+
+    // 4. 现代 24H 便利店茶歇亭、泉州小白接驳车与江面彩绘木渔船
+    try {
+      if (this.kioskSlots.length > 0) {
+        const kioskGltf = await loader.loadAsync('/models/modern-convenience-kiosk.glb');
+        for (const k of this.kioskSlots) {
+          const inst = kioskGltf.scene.clone(true);
+          inst.position.set(k.x, k.y, k.z);
+          inst.rotation.y = k.rotY;
+          inst.scale.setScalar(k.scale);
+          this.group.add(inst);
+        }
+      }
+      if (this.xiaobaiSlots.length > 0) {
+        const xbGltf = await loader.loadAsync('/models/quanzhou-xiaobai.glb');
+        for (const xb of this.xiaobaiSlots) {
+          const inst = xbGltf.scene.clone(true);
+          inst.position.set(xb.x, xb.y, xb.z);
+          inst.rotation.y = xb.rotY;
+          inst.scale.setScalar(xb.scale);
+          this.group.add(inst);
+        }
+      }
+      if (this.riverBoatSlots.length > 0) {
+        const boatGltf = await loader.loadAsync('/models/minnan-fishing-boat.glb');
+        for (const b of this.riverBoatSlots) {
+          const inst = boatGltf.scene.clone(true);
+          inst.position.set(b.x, b.y, b.z);
+          inst.rotation.y = b.rotY;
+          inst.scale.setScalar(b.scale);
+          this.group.add(inst);
+        }
       }
     } catch {
       // 忽略模型缺失

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 import { ArchitecturalTextures } from './ProceduralTextures';
 import { buildKaiyuanPagoda } from './LandmarkBuilders';
 import type { ColliderBox } from './SampleBlockBuilder';
@@ -137,7 +137,7 @@ export class QuanzhouCompactCity {
       const res = await fetch(url, { method: 'HEAD' });
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || ct.includes('text/html')) return;
-      const gltf = await new GLTFLoader().loadAsync(url);
+      const gltf = await createSharedGltfLoader().loadAsync(url);
       const model = gltf.scene;
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
@@ -262,7 +262,7 @@ export class QuanzhouCompactCity {
     }
 
     // 沿东西大道与滨江大道摆放 Blender 精雕路灯与泉州大榕树
-    const loader = new GLTFLoader();
+    const loader = createSharedGltfLoader();
     void loader.loadAsync('/models/street-lamp.glb').then((gltf) => {
       for (let x = -96; x <= 96; x += 24) {
         if (Math.abs(x) < 12) continue;
@@ -448,7 +448,7 @@ export class QuanzhouCompactCity {
     this.colliders.push({ minX: -73, maxX: -69, minZ: -36, maxZ: -32 });
 
     // 开元寺山门（x = -71, z = -16）与大雄宝殿（x = -71, z = -94）
-    const templeLoader = new GLTFLoader();
+    const templeLoader = createSharedGltfLoader();
     void templeLoader.loadAsync('/models/kaiyuan-gate.glb').then((gltf) => {
       const gate = gltf.scene;
       gate.position.set(-71, 0.2, -16);
@@ -580,7 +580,7 @@ export class QuanzhouCompactCity {
     }
 
     // 异步加载 Blender 精雕版 west-qilou.glb 并克隆摆放到 8 个槽位
-    void new GLTFLoader().loadAsync('/models/west-qilou.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/west-qilou.glb').then((gltf) => {
       for (const slot of qilouSlots) {
         const clone = gltf.scene.clone(true);
         clone.position.set(slot.bx, 0.2, slot.bz);
@@ -664,7 +664,7 @@ export class QuanzhouCompactCity {
     this.group.add(this.water);
 
     // 江面加载 1 艘现代军舰 + 2 艘观光游船东西向缓缓航行
-    const boatLoader = new GLTFLoader();
+    const boatLoader = createSharedGltfLoader();
     void boatLoader.loadAsync('/models/warship.glb').then((gltf) => {
       const ship = gltf.scene;
       ship.position.set(-75, -0.35, 255);
@@ -686,7 +686,7 @@ export class QuanzhouCompactCity {
     }).catch(() => {});
 
     // 南岸加载「泉州之眼」巨型摩天轮（含霓虹灯环与夜景自发光）与 4 栋滨江 CBD 地标写字楼
-    const riversideLoader = new GLTFLoader();
+    const riversideLoader = createSharedGltfLoader();
     void riversideLoader.loadAsync('/models/ferris-wheel.glb').then((gltf) => {
       const wheel = gltf.scene;
       wheel.position.set(115, 0, 365);
@@ -796,7 +796,7 @@ export class QuanzhouCompactCity {
     // 跨江大桥：优先加载 Blender 精雕版 /models/bridge.glb
     this.bridgeGroup.position.set(0, 0, 92);
     this.group.add(this.bridgeGroup);
-    void new GLTFLoader().loadAsync('/models/bridge.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/bridge.glb').then((gltf) => {
       const m = gltf.scene;
       m.traverse((c) => {
         if ((c as THREE.Mesh).isMesh) {

@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 import { createArchitecturalTextures, ArchitecturalTextures } from './ProceduralTextures';
 import { QuanzhouTerrainAndWater } from './QuanzhouTerrainAndWater';
 import { OsmTileWorld } from './OsmTileWorld';
@@ -219,8 +219,15 @@ export class QuanzhouPreviewScene {
         { minX: 215, maxX: 652, minZ: 398, maxZ: 576 },
         // 4. 天后宫 · 德济门宋元遗址大广场
         { minX: -78, maxX: 138, minZ: 1128, maxZ: 1335 },
-        // 5. 浦西万达商业综合体与宝洲街现代前广场
+        // 5. 浦西万达商业综合体、宝洲—江滨连接中轴与丰泽江滨公园 360m 亲水绿道
         { minX: 1386, maxX: 1574, minZ: 1435, maxZ: 1575 },
+        { minX: 1462, maxX: 1498, minZ: 1565, maxZ: 1815 },
+        { minX: 1295, maxX: 1665, minZ: 1806, maxZ: 1898 },
+        // 6. 清源山盘山景观公路、山门石牌坊与老君岩半山拜台
+        { minX: 525, maxX: 716, minZ: -1835, maxZ: -1475 },
+        // 7. 晋江大桥南北岸立交互通桥头广场与东海摩天轮滨海游乐广场
+        { minX: 2995, maxX: 3225, minZ: 2080, maxZ: 2568 },
+        { minX: 6008, maxX: 6168, minZ: 2602, maxZ: 2730 },
       ]
     );
     this.scene.add(this.osmWorld.group, this.realLandmarksGroup);
@@ -390,7 +397,7 @@ export class QuanzhouPreviewScene {
   }
 
   private mountRealLandmarks() {
-    const loader = new GLTFLoader();
+    const loader = createSharedGltfLoader();
     const placeGlb = (url: string, x: number, z: number, rotY = 0, yOff = 0) => {
       void loader.loadAsync(url).then((gltf) => {
         const model = gltf.scene;

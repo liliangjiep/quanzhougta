@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSharedGltfLoader } from './sharedGltfLoader';
 
 export interface PropertyListing {
   id: string;
@@ -82,7 +82,7 @@ export class HousingAndPropertyVisuals {
     floor.receiveShadow = true;
 
     // 挂载精雕闽南红砖燕尾脊古厝主宅与工夫茶亭
-    void new GLTFLoader().loadAsync('/models/xunpu-oyster-house.glb').then((gltf) => {
+    void createSharedGltfLoader().loadAsync('/models/xunpu-oyster-house.glb').then((gltf) => {
       const house = gltf.scene;
       house.scale.setScalar(0.45);
       house.position.set(0, 0.22, -3.2);
@@ -210,7 +210,7 @@ export class HousingAndPropertyVisuals {
       turntable.position.set(5.2, 0.45, 0.5);
       this.turntable = turntable;
 
-      void new GLTFLoader().loadAsync('/models/supercar.glb').then((gltf) => {
+      void createSharedGltfLoader().loadAsync('/models/supercar.glb').then((gltf) => {
         const showCar = gltf.scene;
         const goldPaint = new THREE.MeshPhysicalMaterial({
           color: 0xf59e0b,

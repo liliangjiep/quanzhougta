@@ -224,7 +224,12 @@ export class QuanzhouTerrainAndWater {
       { x: 435, z: 505, rInner: 240, rOuter: 340, targetH: 6.5 }, // 涂门街（千年清净寺—通淮关岳庙）完整历史长街台地
       { x: 30.3, z: 1245, rInner: 135, rOuter: 220, targetH: 3.2 }, // 天后宫·德济门宋元遗址广场台地
       { x: 1480, z: 1505, rInner: 145, rOuter: 250, targetH: 2.0 }, // 浦西万达商圈与宝洲街前广场
-      { x: 618, z: -1765, rInner: 62, rOuter: 145, targetH: 18.5 }, // 清源山南麓·宋代老君岩半山观景台地
+      { x: 1480, z: 1848, rInner: 185, rOuter: 260, targetH: 2.2 }, // 丰泽江滨公园亲水绿道与音乐喷泉驳岸台地
+      { x: 3110, z: 2135, rInner: 85, rOuter: 155, targetH: 1.6 }, // 晋江大桥北岸立交桥头台地
+      { x: 3110, z: 2505, rInner: 95, rOuter: 170, targetH: 1.6 }, // 晋江大桥南岸立交桥头公园台地
+      { x: 6088, z: 2665, rInner: 92, rOuter: 165, targetH: 1.2 }, // 东海摩天轮滨海游乐广场台地
+      { x: 618, z: -1765, rInner: 68, rOuter: 148, targetH: 18.5 }, // 清源山南麓·宋代老君岩半山观景台地
+      { x: 618, z: -1648, rInner: 48, rOuter: 110, targetH: 9.2 }, // 清源山景区山门牌坊与盘山接驳台地
       { x: 7330, z: 2215, rInner: 195, rOuter: 350, targetH: 1.8 }, // 蟳埔民俗村蚝壳厝滨海渔村台地
       { x: 8814, z: -4175, rInner: 115, rOuter: 220, targetH: 1.5 }, // 洛阳桥南岸蔡襄祠古街广场
       { x: 8814, z: -4375, rInner: 105, rOuter: 210, targetH: 1.5 }, // 洛阳桥北岸古街台地
@@ -268,10 +273,15 @@ export class QuanzhouTerrainAndWater {
           h = -1.6;
         } else {
           const jj = distToPolylineWithWidth(wx, wz, JINJIANG_MAIN_CHANNEL);
+          // 已修筑直立花岗岩防洪石堤的三大滨江景区（丰泽江滨公园、晋江大桥南北立交桥头、东海摩天轮广场）岸上保持水平广场高程，不拉斜坡
+          const onVerticalSeawallDeck =
+            (wx >= 1295 && wx <= 1665 && wz <= 1889) ||
+            (wx >= 3005 && wx <= 3215 && (wz <= 2196 || wz >= 2456)) ||
+            (wx >= 6010 && wx <= 6166 && wz <= 2722);
           if (jj.dist < jj.halfWidth + 115) {
             if (jj.dist <= jj.halfWidth) {
               h = -1.6;
-            } else {
+            } else if (!onVerticalSeawallDeck) {
               const t = (jj.dist - jj.halfWidth) / 115;
               h = -1.6 * (1 - t) + Math.min(h, 1.8 + t * 4.0) * t;
             }

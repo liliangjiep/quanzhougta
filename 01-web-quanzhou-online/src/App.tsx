@@ -319,12 +319,12 @@ export default function App() {
                   <button onClick={() => sceneRef.current?.teleportTo(525, 516, '涂门街·通淮关岳庙', Math.PI)} style={teleBtnStyle}>关岳庙</button>
                   <button onClick={() => sceneRef.current?.teleportTo(30.3, 1282, '天后宫·德济门遗址广场', Math.PI)} style={teleBtnStyle}>天后宫</button>
                   <button onClick={() => sceneRef.current?.teleportTo(1480, 1554, '浦西万达商业广场', Math.PI)} style={teleBtnStyle}>万达广场</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1895, '丰泽江滨音乐喷泉', Math.PI)} style={teleBtnStyle}>音乐喷泉</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(3110, 2362, '晋江大桥主跨', Math.PI)} style={teleBtnStyle}>晋江大桥</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(6088, 2688, '东海摩天轮', Math.PI)} style={teleBtnStyle}>东海摩天轮</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(1480, 1842, '丰泽江滨公园·音乐喷泉绿道', 0)} style={teleBtnStyle}>音乐喷泉</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(3110, 2494, '晋江大桥南岸立交桥头', Math.PI)} style={teleBtnStyle}>晋江大桥</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(6088, 2704, '东海之眼·摩天轮滨海公园', Math.PI)} style={teleBtnStyle}>东海摩天轮</button>
                   <button onClick={() => sceneRef.current?.teleportTo(6260, 2592.4, '泉州湾跨海大桥', Math.PI / 2)} style={teleBtnStyle}>跨海大桥</button>
                   <button onClick={() => sceneRef.current?.teleportTo(7330, 2232, '蟳埔民俗村·蚝壳厝', Math.PI)} style={teleBtnStyle}>蟳埔蚝壳厝</button>
-                  <button onClick={() => sceneRef.current?.teleportTo(618, -1744, '清源山·宋代老君岩', Math.PI)} style={teleBtnStyle}>清源山老君岩</button>
+                  <button onClick={() => sceneRef.current?.teleportTo(618, -1744, '清源山盘山路·宋代老君岩', Math.PI)} style={teleBtnStyle}>清源山老君岩</button>
                   <button onClick={() => sceneRef.current?.teleportTo(8814, -4198, '北宋洛阳古桥桥头', Math.PI)} style={teleBtnStyle}>洛阳桥</button>
                 </div>
 
