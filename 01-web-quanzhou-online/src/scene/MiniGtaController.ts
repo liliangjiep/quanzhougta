@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ColliderBox } from './SampleBlockBuilder';
 import type { HatItem } from './GameLoopManager';
+import type { TrafficSignalSystem } from './TrafficSignalSystem';
 
 interface TrafficCar {
   group: THREE.Group;
   axis: 'x' | 'z';
   dir: 1 | -1;
   speed: number;
+  currentSpeed: number;
   minPos: number;
   maxPos: number;
 }
@@ -387,7 +389,7 @@ export class MiniGtaController {
       m.position.set(c.x, 0, c.z);
       m.rotation.y = c.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
       this.group.add(m);
-      this.cars.push({ group: m, axis: 'x', dir: c.dir, speed: 14, minPos: -115, maxPos: 115 });
+      this.cars.push({ group: m, axis: 'x', dir: c.dir, speed: 14, currentSpeed: 14, minPos: -115, maxPos: 115 });
     }
 
     // 异步替换为 Blender 曲面流线轿跑模型 /models/traffic-sedan.glb
@@ -425,7 +427,7 @@ export class MiniGtaController {
         if ((c as THREE.Mesh).isMesh) c.castShadow = true;
       });
       this.group.add(tank);
-      this.cars.push({ group: tank, axis: 'x', dir: 1, speed: 6.5, minPos: -115, maxPos: 115 });
+      this.cars.push({ group: tank, axis: 'x', dir: 1, speed: 6.5, currentSpeed: 6.5, minPos: -115, maxPos: 115 });
     }).catch(() => {});
   }
 
@@ -1047,7 +1049,13 @@ export class MiniGtaController {
     return [THREE.MathUtils.clamp(x, -3480, 10480), THREE.MathUtils.clamp(z, -4480, 5480)];
   }
 
-  update(dt: number, keys: Set<string>, cameraYaw: number, thirdPersonActive: boolean) {
+  update(
+    dt: number,
+    keys: Set<string>,
+    cameraYaw: number,
+    thirdPersonActive: boolean,
+    signalSystem?: TrafficSignalSystem
+  ) {
     if (thirdPersonActive) {
       let moveX = 0;
       let moveZ = 0;
@@ -1263,8 +1271,43 @@ export class MiniGtaController {
       }
     }
 
-    for (const c of this.cars) {
-      c.group.position.x += c.dir * c.speed * dt;
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      const cx = c.group.position.x;
+      const cz = c.group.position.z;
+      let mustStopDist = Infinity;
+
+      if (signalSystem && c.axis === 'x') {
+        const stopX = signalSystem.getEastWestRedStopLine(cx, cz, c.dir);
+        if (stopX !== null) {
+          const dLine = (stopX - cx) * c.dir - 2.6;
+          if (dLine > -1.0 && dLine < mustStopDist) {
+            mustStopDist = Math.max(0, dLine);
+          }
+        }
+      }
+
+      for (let j = 0; j < this.cars.length; j++) {
+        if (i === j) continue;
+        const other = this.cars[j];
+        if (other.dir !== c.dir || Math.abs(other.group.position.z - cz) > 0.8) continue;
+        const gap = (other.group.position.x - cx) * c.dir - 7.2;
+        if (gap > -3.5 && gap < 28 && gap < mustStopDist) {
+          mustStopDist = Math.max(0, gap);
+        }
+      }
+
+      if (mustStopDist < 20) {
+        const desired = mustStopDist < 0.35 ? 0 : Math.min(c.speed, mustStopDist * 0.85);
+        c.currentSpeed =
+          c.currentSpeed > desired
+            ? Math.max(desired, c.currentSpeed - 20 * dt)
+            : Math.min(desired, c.currentSpeed + 11 * dt);
+      } else {
+        c.currentSpeed = Math.min(c.speed, c.currentSpeed + 12 * dt);
+      }
+
+      c.group.position.x += c.dir * c.currentSpeed * dt;
       if (c.dir === 1 && c.group.position.x > c.maxPos) c.group.position.x = c.minPos;
       if (c.dir === -1 && c.group.position.x < c.minPos) c.group.position.x = c.maxPos;
     }

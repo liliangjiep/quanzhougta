@@ -719,6 +719,83 @@ export class OsmTileWorld {
     const lampTransforms: { x: number; y: number; z: number; rotY: number }[] = [];
     const treeTransforms: { x: number; y: number; z: number; scale: number }[] = [];
 
+    // 自动识别当前瓦片内主次干道 (lvl <= 1) 的真实交叉路口，铺设国标斑马线与停止线
+    interface MajorNodeArm {
+      ux: number;
+      uz: number;
+      width: number;
+    }
+    const nodeBuckets = new Map<string, { x: number; z: number; arms: MajorNodeArm[] }>();
+    for (const [lvl, , pts] of raw.r) {
+      if (lvl > 1 || pts.length < 2) continue;
+      const w = lvl === 0 ? 18 : 13;
+      for (let i = 0; i < pts.length; i++) {
+        const [px, pz] = pts[i];
+        const keyGrid = `${Math.round(px / 5)}_${Math.round(pz / 5)}`;
+        let bucket = nodeBuckets.get(keyGrid);
+        if (!bucket) {
+          bucket = { x: px, z: pz, arms: [] };
+          nodeBuckets.set(keyGrid, bucket);
+        }
+        const neighbors: [number, number][] = [];
+        if (i > 0) neighbors.push(pts[i - 1]);
+        if (i < pts.length - 1) neighbors.push(pts[i + 1]);
+        for (const [nxp, nzp] of neighbors) {
+          const d = Math.hypot(nxp - px, nzp - pz);
+          if (d > 2.5) {
+            bucket.arms.push({ ux: (nxp - px) / d, uz: (nzp - pz) / d, width: w });
+          }
+        }
+      }
+    }
+
+    const placedJunctions: { x: number; z: number }[] = [];
+    for (const b of nodeBuckets.values()) {
+      if (b.arms.length < 3 || this.isExcluded(b.x, b.z)) continue;
+      // 判定是否存在两条夹角明显的交汇道路 (|sin(theta)| > 0.48)
+      let isRealCross = false;
+      for (let a = 0; a < b.arms.length && !isRealCross; a++) {
+        for (let c = a + 1; c < b.arms.length; c++) {
+          const crossVal = Math.abs(b.arms[a].ux * b.arms[c].uz - b.arms[a].uz * b.arms[c].ux);
+          if (crossVal > 0.48) {
+            isRealCross = true;
+            break;
+          }
+        }
+      }
+      if (!isRealCross) continue;
+      if (placedJunctions.some((j) => Math.hypot(j.x - b.x, j.z - b.z) < 32)) continue;
+      placedJunctions.push({ x: b.x, z: b.z });
+
+      const jy = this.getElevation(b.x, b.z) + 0.255;
+      // 对去重后的各方向分支铺设斑马线与停止线
+      const usedDirs: MajorNodeArm[] = [];
+      for (const arm of b.arms) {
+        if (usedDirs.some((u) => u.ux * arm.ux + u.uz * arm.uz > 0.82)) continue;
+        usedDirs.push(arm);
+        const distCross = 10.5;
+        const cx = b.x + arm.ux * distCross;
+        const cz = b.z + arm.uz * distCross;
+        const armYaw = Math.atan2(arm.ux, arm.uz);
+        const halfRoad = arm.width * 0.5 - 1.0;
+
+        for (let lat = -halfRoad; lat <= halfRoad; lat += 1.08) {
+          const stripe = new THREE.BoxGeometry(0.45, 0.025, 2.8);
+          stripe.translate(lat, 0, 0);
+          stripe.rotateY(armYaw);
+          stripe.translate(cx, jy, cz);
+          whiteGeos.push(stripe);
+        }
+
+        const stopDist = distCross + 2.1;
+        const stopBar = new THREE.BoxGeometry(arm.width * 0.45, 0.025, 0.38);
+        stopBar.translate(-arm.width * 0.23, 0, 0);
+        stopBar.rotateY(armYaw);
+        stopBar.translate(b.x + arm.ux * stopDist, jy, b.z + arm.uz * stopDist);
+        whiteGeos.push(stopBar);
+      }
+    }
+
     const hitsAnyBuilding = (px: number, pz: number, r: number): boolean => {
       for (const c of colliders) {
         if (px + r > c.minX && px - r < c.maxX && pz + r > c.minZ && pz - r < c.maxZ) return true;

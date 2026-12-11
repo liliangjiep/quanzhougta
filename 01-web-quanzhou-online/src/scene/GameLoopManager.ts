@@ -119,6 +119,38 @@ const DELIVERY_POOL: Omit<DeliveryOrder, 'stability'>[] = [
     reward: 110,
     timeLeft: 140,
   },
+  {
+    id: 'ord_guanyue',
+    title: '泉州肉粽 + 贡糖礼盒',
+    targetName: '涂门街通淮关岳庙口',
+    targetPos: { x: 525, y: 0.2, z: 460 },
+    reward: 85,
+    timeLeft: 115,
+  },
+  {
+    id: 'ord_tianhou',
+    title: '海丝姜母鸭（整只热送）',
+    targetName: '天后宫德济门广场',
+    targetPos: { x: 30, y: 0.2, z: 1195 },
+    reward: 95,
+    timeLeft: 125,
+  },
+  {
+    id: 'ord_cbd_bamboo',
+    title: '精品铁观音冰美式（写字楼下午茶）',
+    targetName: '东海海丝金融塔一楼大堂',
+    targetPos: { x: 5695, y: 0.2, z: 2612 },
+    reward: 135,
+    timeLeft: 160,
+  },
+  {
+    id: 'ord_ferris',
+    title: '崇武鱼卷 + 烧肉粽双人餐',
+    targetName: '东海泰禾摩天轮广场',
+    targetPos: { x: 6065, y: 0.2, z: 2608 },
+    reward: 150,
+    timeLeft: 175,
+  },
 ];
 
 const SAVE_KEY = 'quanzhou-online-save-v1';
@@ -367,6 +399,17 @@ export class GameLoopManager {
     this.coins += 10;
     this.showToast(blessings[(this.incenseCount - 1) % blessings.length]);
     this.emit();
+  }
+
+  rewardCivilRedLightWait(intersectionName: string) {
+    this.coins += 8;
+    this.xp += 12;
+    this.showToast(`🚦 在「${intersectionName}」文明停车等红灯，奖励 +8 闽南币！`, 3.0);
+    this.emit();
+  }
+
+  notifyRedLightCameraFlash(intersectionName: string) {
+    this.showToast(`📸 「${intersectionName}」电子警察闪光抓拍：红灯请减速礼让（单机免扣分）`, 3.2);
   }
 
   selectOrBuyOutfit(id: string): OutfitItem | null {

@@ -14,6 +14,7 @@ import { OsmTileWorld } from './OsmTileWorld';
 import { QuanzhouShowcaseBoulevard } from './QuanzhouShowcaseBoulevard';
 import { updateAllFacadeMaterials } from './FacadeInteriorShader';
 import { buildQuanzhouRoadSignsGroup, getQuanzhouLocationLabel } from './QuanzhouSignposts';
+import { CORE_QUANZHOU_INTERSECTIONS, TrafficSignalSystem } from './TrafficSignalSystem';
 import { MiniGtaController } from './MiniGtaController';
 import { CharacterProfile, GameLoopManager, GameSnapshot, HatItem } from './GameLoopManager';
 
@@ -56,6 +57,7 @@ export class QuanzhouPreviewScene {
   private terrainWater: QuanzhouTerrainAndWater;
   private osmWorld: OsmTileWorld;
   private boulevard: QuanzhouShowcaseBoulevard | null = null;
+  private trafficSignals: TrafficSignalSystem | null = null;
   private realLandmarksGroup = new THREE.Group();
   private skyDome!: THREE.Mesh;
   private physicalSky!: Sky;
@@ -164,6 +166,7 @@ export class QuanzhouPreviewScene {
       { x: 5960, z: 2660, r: 48 },
       { x: 6088, z: 2649.4, r: 55 },
       { x: 8814, z: -4274.7, r: 65 },
+      ...CORE_QUANZHOU_INTERSECTIONS.map((it) => ({ x: it.x, z: it.z, r: 17 })),
     ]);
     this.scene.add(this.osmWorld.group, this.realLandmarksGroup);
 
@@ -187,7 +190,10 @@ export class QuanzhouPreviewScene {
       this.boulevard = new QuanzhouShowcaseBoulevard(this.textures, (x, z) =>
         this.terrainWater.getElevationAt(x, z)
       );
-      this.scene.add(this.boulevard.group);
+      this.trafficSignals = new TrafficSignalSystem((x, z) =>
+        this.terrainWater.getElevationAt(x, z)
+      );
+      this.scene.add(this.boulevard.group, this.trafficSignals.group);
       this.gtaController.setColliders(this.boulevard.colliders);
 
       this.setTimeOfDay(this.timeOfDay);
@@ -748,7 +754,13 @@ export class QuanzhouPreviewScene {
     const cameraYaw = Math.atan2(camDir.x, camDir.z) + Math.PI;
 
     const prevPos = this.gtaController.playerGroup.position.clone();
-    this.gtaController.update(dt, this.keys, cameraYaw, this.cameraMode === 'gta');
+    this.gtaController.update(
+      dt,
+      this.keys,
+      cameraYaw,
+      this.cameraMode === 'gta',
+      this.trafficSignals ?? undefined
+    );
 
     if (this.cameraMode === 'gta') {
       const moved = this.gtaController.playerGroup.position.clone().sub(prevPos);
@@ -781,7 +793,19 @@ export class QuanzhouPreviewScene {
     this.osmWorld.updateAround(streamFocus.x, streamFocus.z, 2);
     this.gtaController.setExtraColliders(this.osmWorld.activeColliders);
     this.terrainWater.update(dt);
-    this.boulevard?.update(dt);
+    this.boulevard?.update(dt, this.trafficSignals ?? undefined);
+    this.trafficSignals?.update(dt, {
+      x: p.x,
+      z: p.z,
+      speedKmh: this.gtaController.currentSpeedKmh,
+      inRoadVehicle:
+        this.gtaController.activeVehicle === 'car' ||
+        this.gtaController.activeVehicle === 'xiaobai' ||
+        this.gtaController.activeVehicle === 'scooter' ||
+        this.gtaController.activeVehicle === 'tank',
+      onCivilWaitReward: (interName) => this.gameLoop.rewardCivilRedLightWait(interName),
+      onRedLightFlash: (interName) => this.gameLoop.notifyRedLightCameraFlash(interName),
+    });
     updateAllFacadeMaterials(this.timeOfDay, this.elapsed);
 
     this.city.update(dt, this.elapsed, this.camera.position);
@@ -807,6 +831,7 @@ export class QuanzhouPreviewScene {
     document.removeEventListener('visibilitychange', this.onClearKeys);
     this.controls.dispose();
     this.boulevard?.dispose();
+    this.trafficSignals?.dispose();
     if (this.envRenderTarget) this.envRenderTarget.dispose();
     this.terrainWater.dispose();
     this.osmWorld.dispose();

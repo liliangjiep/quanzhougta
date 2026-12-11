@@ -5,13 +5,21 @@ import type { ArchitecturalTextures } from './ProceduralTextures';
 import type { ColliderBox } from './SampleBlockBuilder';
 import { createFacadeInteriorMaterial } from './FacadeInteriorShader';
 import { WetRoadReflector } from './WetRoadReflector';
+import type { TrafficSignalSystem } from './TrafficSignalSystem';
 
 interface BoulevardTrafficCar {
   group: THREE.Group;
   dir: 1 | -1;
-  speed: number;
+  laneZ: number;
+  baseSpeed: number;
+  currentSpeed: number;
   minX: number;
   maxX: number;
+}
+
+const CBD_CROSS_XS = [5595, 5811, 6035];
+function nearCbdIntersection(x: number, pad = 13.8): boolean {
+  return CBD_CROSS_XS.some((cx) => Math.abs(x - cx) < pad);
 }
 
 function makeGantrySignTexture(cnTitle: string, enSub: string, arrow = '↑'): THREE.CanvasTexture {
@@ -154,21 +162,31 @@ export class QuanzhouShowcaseBoulevard {
       this.group.add(curb, sw);
     }
 
-    // 中央国标双黄实线（浮于湿润反射平面之上 1.2cm）
+    // 中央国标双黄实线（在十字路口中心自动断开，符合真实城市交规标线！）
     const yellowMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       emissive: 0xd97706,
       emissiveIntensity: 0.24,
       roughness: 0.32,
     });
-    for (const zOff of [-0.25, 0.25]) {
-      const yLine = new THREE.Mesh(new THREE.BoxGeometry(len, 0.015, 0.15), yellowMat);
-      yLine.position.set(cx, baseY + 0.232, cz + zOff);
-      yLine.userData.excludePlanarReflection = true;
-      this.group.add(yLine);
+    const yellowSegs: [number, number][] = [
+      [startX, 5581.2],
+      [5608.8, 5797.2],
+      [5824.8, 6021.2],
+      [6048.8, endX],
+    ];
+    for (const [sx0, sx1] of yellowSegs) {
+      const slen = sx1 - sx0;
+      const scx = (sx0 + sx1) * 0.5;
+      for (const zOff of [-0.25, 0.25]) {
+        const yLine = new THREE.Mesh(new THREE.BoxGeometry(slen, 0.015, 0.15), yellowMat);
+        yLine.position.set(scx, baseY + 0.232, cz + zOff);
+        yLine.userData.excludePlanarReflection = true;
+        this.group.add(yLine);
+      }
     }
 
-    // 车道白色分道虚线 + 路边白实线 + 地面国标直行导向大箭头 ↑
+    // 车道白色分道虚线 + 路边白实线 + 地面国标直行导向大箭头 ↑（均自动避让十字路口盒区）
     const whiteMat = new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
       emissive: 0xe2e8f0,
@@ -177,11 +195,14 @@ export class QuanzhouShowcaseBoulevard {
     });
     const whiteGeos: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
-      const edgeLine = new THREE.BoxGeometry(len, 0.015, 0.15);
-      edgeLine.translate(cx, baseY + 0.232, cz + side * (roadW * 0.5 - 0.48));
-      whiteGeos.push(edgeLine);
+      for (const [sx0, sx1] of yellowSegs) {
+        const edgeLine = new THREE.BoxGeometry(sx1 - sx0, 0.015, 0.15);
+        edgeLine.translate((sx0 + sx1) * 0.5, baseY + 0.232, cz + side * (roadW * 0.5 - 0.48));
+        whiteGeos.push(edgeLine);
+      }
 
       for (let x = startX + 8; x < endX - 8; x += 11) {
+        if (nearCbdIntersection(x, 15.5)) continue;
         const dash = new THREE.BoxGeometry(4.4, 0.015, 0.15);
         dash.translate(x, baseY + 0.232, cz + side * 4.8);
         whiteGeos.push(dash);
@@ -189,18 +210,22 @@ export class QuanzhouShowcaseBoulevard {
     }
 
     const baseArrow = createArrowDecalGeo();
-    for (let x = startX + 52; x < endX - 40; x += 72) {
-      for (const laneZ of [2.4, 7.2]) {
-        const a1 = baseArrow.clone();
-        a1.rotateY(-Math.PI / 2);
-        a1.translate(x, baseY + 0.232, cz + laneZ);
-        whiteGeos.push(a1);
+    for (let x = startX + 52; x < endX - 40; x += 58) {
+      if (!nearCbdIntersection(x, 18.5)) {
+        for (const laneZ of [2.4, 7.2]) {
+          const a1 = baseArrow.clone();
+          a1.rotateY(-Math.PI / 2);
+          a1.translate(x, baseY + 0.232, cz + laneZ);
+          whiteGeos.push(a1);
+        }
       }
-      for (const laneZ of [-2.4, -7.2]) {
-        const a2 = baseArrow.clone();
-        a2.rotateY(Math.PI / 2);
-        a2.translate(x + 32, baseY + 0.232, cz + laneZ);
-        whiteGeos.push(a2);
+      if (!nearCbdIntersection(x + 26, 18.5)) {
+        for (const laneZ of [-2.4, -7.2]) {
+          const a2 = baseArrow.clone();
+          a2.rotateY(Math.PI / 2);
+          a2.translate(x + 26, baseY + 0.232, cz + laneZ);
+          whiteGeos.push(a2);
+        }
       }
     }
     baseArrow.dispose();
@@ -217,9 +242,9 @@ export class QuanzhouShowcaseBoulevard {
   private buildOverheadGantrySigns(baseY: number) {
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.22 });
     const signs = [
-      { x: 5575, cn: '东海泰禾广场', en: 'DONGHAI TAIHE PLAZA', arrow: '↑' },
-      { x: 5810, cn: '泉州之眼摩天轮', en: 'QUANZHOU EYE FERRIS WHEEL', arrow: '↑' },
-      { x: 6010, cn: '泉州湾跨海大桥', en: 'QUANZHOU BAY BRIDGE  2km', arrow: '↗' },
+      { x: 5556, cn: '东海泰禾广场', en: 'DONGHAI TAIHE PLAZA', arrow: '↑' },
+      { x: 5772, cn: '泉州之眼摩天轮', en: 'QUANZHOU EYE FERRIS WHEEL', arrow: '↑' },
+      { x: 5992, cn: '泉州湾跨海大桥', en: 'QUANZHOU BAY BRIDGE  2km', arrow: '↗' },
     ];
 
     for (const s of signs) {
@@ -265,6 +290,7 @@ export class QuanzhouShowcaseBoulevard {
     const poleGeos: THREE.BufferGeometry[] = [];
     const glowGeos: THREE.BufferGeometry[] = [];
     for (let x = 5260; x <= 6110; x += 26) {
+      if (nearCbdIntersection(x, 14.5)) continue;
       for (const side of [-1, 1]) {
         const pz = 2590 + side * 10.75;
         const shaft = new THREE.CylinderGeometry(0.08, 0.13, 8.4, 8);
@@ -440,6 +466,7 @@ export class QuanzhouShowcaseBoulevard {
 
     let idx = 0;
     for (let x = 5265; x <= 6115; x += 13.5) {
+      if (nearCbdIntersection(x, 14.5)) continue;
       for (const side of [-1, 1]) {
         const tz = 2590 + side * 12.1;
         const pit = new THREE.BoxGeometry(1.5, 0.06, 1.5);
@@ -508,7 +535,9 @@ export class QuanzhouShowcaseBoulevard {
       this.cars.push({
         group: holder,
         dir: cfg.dir,
-        speed: cfg.speed,
+        laneZ: cfg.laneZ,
+        baseSpeed: cfg.speed,
+        currentSpeed: cfg.speed,
         minX: 5250,
         maxX: 6130,
       });
@@ -541,9 +570,49 @@ export class QuanzhouShowcaseBoulevard {
     }).catch(() => {});
   }
 
-  public update(dt: number) {
-    for (const c of this.cars) {
-      c.group.position.x += c.dir * c.speed * dt;
+  public update(dt: number, signalSystem?: TrafficSignalSystem) {
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      const cx = c.group.position.x;
+      const cz = 2590 + c.laneZ;
+
+      let mustStopDist = Infinity;
+
+      // 1. 检测前方路口红/黄灯停止线
+      if (signalSystem) {
+        const stopX = signalSystem.getEastWestRedStopLine(cx, cz, c.dir);
+        if (stopX !== null) {
+          const distToLine = (stopX - cx) * c.dir - 2.8;
+          if (distToLine > -1.2 && distToLine < mustStopDist) {
+            mustStopDist = Math.max(0, distToLine);
+          }
+        }
+      }
+
+      // 2. 检测同车道前车距离，防止等红灯时追尾穿模
+      for (let j = 0; j < this.cars.length; j++) {
+        if (i === j) continue;
+        const other = this.cars[j];
+        if (other.dir !== c.dir || Math.abs(other.laneZ - c.laneZ) > 0.8) continue;
+        const gap = (other.group.position.x - cx) * c.dir - 7.4;
+        if (gap > -4.0 && gap < 32 && gap < mustStopDist) {
+          mustStopDist = Math.max(0, gap);
+        }
+      }
+
+      // 平顺加减速控制
+      if (mustStopDist < 24) {
+        const desiredSpeed = mustStopDist < 0.35 ? 0 : Math.min(c.baseSpeed, mustStopDist * 0.85);
+        if (c.currentSpeed > desiredSpeed) {
+          c.currentSpeed = Math.max(desiredSpeed, c.currentSpeed - 22 * dt);
+        } else {
+          c.currentSpeed = Math.min(desiredSpeed, c.currentSpeed + 12 * dt);
+        }
+      } else {
+        c.currentSpeed = Math.min(c.baseSpeed, c.currentSpeed + 14 * dt);
+      }
+
+      c.group.position.x += c.dir * c.currentSpeed * dt;
       if (c.dir === 1 && c.group.position.x > c.maxX) c.group.position.x = c.minX;
       if (c.dir === -1 && c.group.position.x < c.minX) c.group.position.x = c.maxX;
     }
